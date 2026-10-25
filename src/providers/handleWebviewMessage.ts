@@ -1,0 +1,116 @@
+import * as vscode from 'vscode';
+import { AccountManager } from '../services/AccountManager';
+import { QuotaTracker } from '../services/QuotaTracker';
+import { AIProvider, ExtensionMessage, WebviewMessage } from '../types';
+
+const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];
+const isProvider = (v: unknown): v is AIProvider => PROVIDERS.includes(v as AIProvider);
+
+/** Shared by the sidebar view and the full dashboard panel. */
+export async function handleWebviewMessage(
+  msg: WebviewMessage,
+  post: (m: ExtensionMessage) => void,
+  accountManager: AccountManager,
+  quotaTracker: QuotaTracker
+): Promise<void> {
+  const sendTelemetry = () => post({ type: 'telemetryUpdate', payload: accountManager.getTelemetryState() });
+
+  switch (msg.type) {
+    case 'ready':
+      sendTelemetry();
+      break;
+
+    case 'scanAccounts': {
+      const res = await accountManager.syncAll();
+      await quotaTracker.refreshAll();
+      sendTelemetry();
+      post({ type: 'scanSuccess', payload: { message: `Found ${res.count} signed-in account(s).` } });
+      break;
+    }
+
+    case 'switchAccount': {
+      const res = await accountManager.switchAccount(msg.payload?.profileId);
+      sendTelemetry();
+      if (res.success) {
+        post({ type: 'switchSuccess', payload: { message: res.message } });
+      } else if (res.requiresAuth && res.profile) {
+        post({ type: 'notification', payload: { message: res.message, icon: '⚠️' } });
+        const pick = await vscode.window.showWarningMessage(`Kafgir: ${res.message}`, 'Sign In');
+        if (pick === 'Sign In') {
+          await accountManager.beginAddAccount(res.profile.provider, { profileId: res.profile.id });
+        }
+      } else {
+        post({ type: 'switchError', payload: { message: res.message } });
+        vscode.window.showErrorMessage(`Kafgir: ${res.message}`);
+      }
+      break;
+    }
+
+    case 'addAccount': {
+      if (!isProvider(msg.payload?.provider)) break;
+      await accountManager.beginAddAccount(msg.payload.provider, { nickname: msg.payload?.name });
+      sendTelemetry();
+      break;
+    }
+
+    case 'signIn': {
+      const profile = accountManager.getProfile(msg.payload?.profileId);
+      if (!profile) break;
+      await accountManager.beginAddAccount(profile.provider, { profileId: profile.id });
+      sendTelemetry();
+      break;
+    }
+
+    case 'cancelLogin': {
+      if (isProvider(msg.payload?.provider)) await accountManager.cancelLogin(msg.payload.provider);
+      sendTelemetry();
+      break;
+    }
+
+    case 'deleteProfile': {
+      const res = await accountManager.deleteProfile(msg.payload?.profileId);
+      sendTelemetry();
+      post({ type: 'notification', payload: { message: res.message, icon: res.success ? '🗑️' : '⚠️' } });
+      break;
+    }
+
+    case 'updateProfile': {
+      accountManager.updateProfile(msg.payload?.id, msg.payload?.updates ?? {});
+      sendTelemetry();
+      break;
+    }
+
+    case 'switchPreset': {
+      const res = await accountManager.switchPreset(msg.payload?.presetId);
+      sendTelemetry();
+      post({ type: res.success ? 'switchSuccess' : 'notification', payload: { message: res.message, icon: '⚠️' } });
+      break;
+    }
+
+    case 'refreshQuotas':
+      await quotaTracker.refreshAll();
+      sendTelemetry();
+      break;
+
+    case 'restartExtensionHost':
+      await accountManager.restartExtensionHost();
+      break;
+
+    case 'openExternalUrl':
+      if (typeof msg.payload?.url === 'string' && /^https:\/\//.test(msg.payload.url)) {
+        vscode.env.openExternal(vscode.Uri.parse(msg.payload.url));
+      }
+      break;
+
+    case 'simulateTokenBurn':
+      accountManager.simulateTokenBurn(msg.payload?.provider, msg.payload?.amount || 45000);
+      sendTelemetry();
+      break;
+
+    case 'toggleSound':
+      await vscode.workspace
+        .getConfiguration('kafgir')
+        .update('soundEffects', !!msg.payload?.enabled, vscode.ConfigurationTarget.Global);
+      break;
+  }
+}

@@ -1,0 +1,256 @@
+import * as vscode from 'vscode';
+import { AccountManager, PROVIDER_LABEL } from './services/AccountManager';
+import { QuotaTracker } from './services/QuotaTracker';
+import { StatusBarManager } from './services/StatusBarManager';
+import { KafgirViewProvider } from './providers/KafgirViewProvider';
+import { KafgirPanel } from './providers/KafgirPanel';
+
+export async function activate(context: vscode.ExtensionContext) {
+  console.log('[Kafgir] Activating Kafgir (کفگیر) AI Quota & Account Switcher...');
+
+  // Initialize Core Services
+  const accountManager = new AccountManager(context);
+  context.subscriptions.push(accountManager);
+  try {
+    await accountManager.initialize();
+  } catch (err) {
+    console.error('[Kafgir] Initialization failed:', err);
+  }
+  const quotaTracker = new QuotaTracker(accountManager);
+  quotaTracker.start();
+  context.subscriptions.push({ dispose: () => quotaTracker.stop() });
+
+  // After a confirmed switch, sync that tool's quota right away, then twice more while the
+  // tool finishes loading (Claude Code and Codex write fresh usage shortly after starting).
+  const followUps: NodeJS.Timeout[] = [];
+  context.subscriptions.push(
+    accountManager.onDidSwitch((provider) => {
+      const sync = () => quotaTracker.refreshProvider(provider).catch(() => undefined);
+      sync();
+      followUps.push(setTimeout(sync, 10_000), setTimeout(sync, 30_000));
+    }),
+    { dispose: () => followUps.forEach(clearTimeout) }
+  );
+
+  const statusBarManager = new StatusBarManager(accountManager);
+  context.subscriptions.push(statusBarManager);
+
+  // Register Sidebar Webview Provider
+  const viewProvider = new KafgirViewProvider(context.extensionUri, accountManager, quotaTracker);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(KafgirViewProvider.viewType, viewProvider)
+  );
+
+  // Command: Open Full Command Center Tab
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.openDashboard', () => {
+      KafgirPanel.createOrShow(context.extensionUri, accountManager, quotaTracker);
+    })
+  );
+
+  // Command: Scan System Accounts
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.scanAccounts', async () => {
+      vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Kafgir (کفگیر): Scanning system credentials...'
+        },
+        async () => {
+          const res = await accountManager.syncAll();
+          await quotaTracker.refreshAll();
+          vscode.window.showInformationMessage(
+            `Kafgir (کفگیر): Found ${res.count} signed-in account(s)${res.imported.length ? `: ${res.imported.join(', ')}` : '.'}`
+          );
+        }
+      );
+    })
+  );
+
+  // Command: QuickPick 1-Click Account Switcher
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.switchAccount', async () => {
+      const profiles = accountManager.getProfiles();
+      const items: (vscode.QuickPickItem & { profileId?: string; isAction?: boolean })[] = [];
+
+      // Add Presets header
+      const presets = accountManager.getPresets();
+      const activePreset = accountManager.getActivePreset();
+      if (presets.length > 0) {
+        items.push({
+          label: '🌐 ALL-IN-ONE GLOBAL PRESETS',
+          kind: vscode.QuickPickItemKind.Separator
+        });
+
+        presets.forEach((pr) => {
+          const isCurrent = pr.id === activePreset?.id;
+          items.push({
+            label: `${isCurrent ? '⚡ ' : ''}${pr.name}`,
+            description: pr.description,
+            detail: isCurrent ? 'ACTIVE PRESET' : undefined,
+            profileId: `preset:${pr.id}`
+          });
+        });
+      }
+
+      // Providers header
+      items.push({
+        label: '🤖 DETECTED ACCOUNTS & SWITCHER',
+        kind: vscode.QuickPickItemKind.Separator
+      });
+
+      profiles.forEach((p) => {
+        const providerName =
+          p.provider === 'openai' ? 'Codex / OpenAI' : p.provider === 'gemini' ? 'AntiGravity / Gemini' : 'Claude Code';
+        const remPct = p.quota?.tokensLimit
+          ? Math.round((p.quota.tokensRemaining / p.quota.tokensLimit) * 100)
+          : '--';
+        items.push({
+          label: `${p.isActive ? '🔥 ' : '   '}[${providerName}] ${p.name}`,
+          description: `${remPct}% rem (${p.quota.tokensRemaining.toLocaleString()} tok) | ${p.email}`,
+          detail: `Tier: ${p.tier} | Reset: ${p.quota.resetTimeRemaining || 'Live'} ${p.isActive ? '• [CURRENTLY ACTIVE]' : ''}`,
+          profileId: p.id
+        });
+      });
+
+      // Actions
+      items.push({
+        label: '⚡ QUICK ACTIONS',
+        kind: vscode.QuickPickItemKind.Separator
+      });
+      items.push({
+        label: '$(search) Scan System for New Accounts',
+        description: 'Save the accounts currently signed in to Claude Code, Codex, and AntiGravity',
+        isAction: true,
+        profileId: 'action:scan'
+      });
+      items.push({
+        label: '$(flame) Open Kafgir Command Center',
+        description: 'Launch fiery dashboard with live telemetry meters',
+        isAction: true,
+        profileId: 'action:openDashboard'
+      });
+      items.push({
+        label: '$(add) Add New Account Profile',
+        description: 'Sign in to another account and save it for 1-click switching',
+        isAction: true,
+        profileId: 'action:add'
+      });
+      items.push({
+        label: '$(sync) Refresh All Quotas',
+        description: 'Sync live telemetry for Codex, AntiGravity, and Claude Code',
+        isAction: true,
+        profileId: 'action:refresh'
+      });
+
+      const selected = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Kafgir (کفگیر): Select an AI account profile or preset to switch in 1-click...',
+        matchOnDescription: true,
+        matchOnDetail: true
+      });
+
+      if (!selected || !selected.profileId) return;
+
+      if (selected.profileId.startsWith('preset:')) {
+        const presetId = selected.profileId.replace('preset:', '');
+        const res = await accountManager.switchPreset(presetId);
+        (res.success ? vscode.window.showInformationMessage : vscode.window.showWarningMessage)(`Kafgir: ${res.message}`);
+      } else if (selected.profileId === 'action:scan') {
+        vscode.commands.executeCommand('kafgir.scanAccounts');
+      } else if (selected.profileId === 'action:openDashboard') {
+        vscode.commands.executeCommand('kafgir.openDashboard');
+      } else if (selected.profileId === 'action:add') {
+        vscode.commands.executeCommand('kafgir.addAccount');
+      } else if (selected.profileId === 'action:refresh') {
+        vscode.commands.executeCommand('kafgir.refreshQuotas');
+      } else {
+        const res = await accountManager.switchAccount(selected.profileId);
+        if (res.success) {
+          vscode.window.showInformationMessage(`Kafgir: ${res.message}`);
+        } else if (res.requiresAuth && res.profile) {
+          const pick = await vscode.window.showWarningMessage(`Kafgir: ${res.message}`, 'Sign In');
+          if (pick === 'Sign In') {
+            await accountManager.beginAddAccount(res.profile.provider, { profileId: res.profile.id });
+          }
+        } else {
+          vscode.window.showErrorMessage(`Kafgir: ${res.message}`);
+        }
+      }
+    })
+  );
+
+  // Command: Refresh Quotas
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.refreshQuotas', async () => {
+      vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Kafgir (کفگیر): Synchronizing AI Quotas...'
+        },
+        async () => {
+          await quotaTracker.refreshAll();
+          vscode.window.showInformationMessage('Kafgir: All quotas and rate-limits refreshed.');
+        }
+      );
+    })
+  );
+
+  // Command: Add Account — sign in through the tool itself; Kafgir saves the login.
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.addAccount', async () => {
+      const providerPick = await vscode.window.showQuickPick(
+        (['claude', 'openai', 'gemini'] as const).map((provider) => ({
+          label: PROVIDER_LABEL[provider],
+          description: accountManager.getActiveProfile(provider)?.email
+            ? `currently ${accountManager.getActiveProfile(provider)!.email}`
+            : 'signed out',
+          provider
+        })),
+        { placeHolder: 'Kafgir: Which tool do you want to add an account for?' }
+      );
+      if (!providerPick) return;
+
+      const nickname = await vscode.window.showInputBox({
+        prompt: 'Nickname for the new account (optional)',
+        placeHolder: 'e.g. Work, Personal. Leave empty to use the account name.'
+      });
+      if (nickname === undefined) return;
+
+      await accountManager.beginAddAccount(providerPick.provider, { nickname });
+    })
+  );
+
+  // Command: Quick Switch Preset
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.quickSwitchPreset', async () => {
+      const presets = accountManager.getPresets();
+      const items = presets.map((pr) => ({
+        label: pr.name,
+        description: pr.description,
+        presetId: pr.id
+      }));
+
+      const pick = await vscode.window.showQuickPick(items, {
+        placeHolder: 'Kafgir (کفگیر): Select All-in-One Global Preset...'
+      });
+
+      if (pick) {
+        const res = await accountManager.switchPreset(pick.presetId);
+        (res.success ? vscode.window.showInformationMessage : vscode.window.showWarningMessage)(`Kafgir: ${res.message}`);
+      }
+    })
+  );
+
+  // Command: Restart Extension Host (Hot-Reload AI Services)
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.restartExtensionHost', async () => {
+      await accountManager.restartExtensionHost();
+    })
+  );
+
+  console.log('[Kafgir] Extension successfully activated.');
+}
+
+export function deactivate() {
+  console.log('[Kafgir] Deactivating...');
+}

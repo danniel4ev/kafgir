@@ -1,0 +1,190 @@
+{
+  "name": "kafgir",
+  "displayName": "Kafgir (کفگیر): AI Quota & Account Switcher",
+  "description": "Real-time quota telemetry & 1-click account switching for GPT Codex, AntiGravity, and Claude Code with venom & fiery UI.",
+  "version": "1.0.0",
+  "publisher": "kafgir-labs",
+  "author": "Mahdi Yaghoubi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/danniel4ev/kafgir.git"
+  },
+  "homepage": "https://github.com/danniel4ev/kafgir#readme",
+  "bugs": {
+    "url": "https://github.com/danniel4ev/kafgir/issues"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "kafgir",
+    "quota",
+    "codex",
+    "claude",
+    "antigravity",
+    "gemini",
+    "account switcher",
+    "openai"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "kafgir-sidebar",
+          "title": "Kafgir (کفگیر) Command Center",
+          "icon": "media/icon-activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "kafgir-sidebar": [
+        {
+          "type": "webview",
+          "id": "kafgir.view",
+          "name": "AI Quotas & Profiles"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "kafgir.openDashboard",
+        "title": "Kafgir: Open Full Command Center",
+        "category": "Kafgir",
+        "icon": "$(flame)"
+      },
+      {
+        "command": "kafgir.switchAccount",
+        "title": "Kafgir: 1-Click Switch Account Profile",
+        "category": "Kafgir",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "kafgir.scanAccounts",
+        "title": "Kafgir: Auto-Detect System Accounts",
+        "category": "Kafgir",
+        "icon": "$(search)"
+      },
+      {
+        "command": "kafgir.refreshQuotas",
+        "title": "Kafgir: Refresh Telemetry & Remaining Quotas",
+        "category": "Kafgir",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "kafgir.addAccount",
+        "title": "Kafgir: Add New Account Profile",
+        "category": "Kafgir",
+        "icon": "$(add)"
+      },
+      {
+        "command": "kafgir.quickSwitchPreset",
+        "title": "Kafgir: Quick Switch Global Preset (All-in-One)",
+        "category": "Kafgir",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "kafgir.restartExtensionHost",
+        "title": "Kafgir: Restart Extension Host (Hot-Reload AI Services)",
+        "category": "Kafgir",
+        "icon": "$(sync)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "kafgir.scanAccounts",
+          "when": "view == kafgir.view",
+          "group": "navigation"
+        },
+        {
+          "command": "kafgir.refreshQuotas",
+          "when": "view == kafgir.view",
+          "group": "navigation"
+        },
+        {
+          "command": "kafgir.openDashboard",
+          "when": "view == kafgir.view",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "kafgir.openDashboard"
+        },
+        {
+          "command": "kafgir.switchAccount"
+        },
+        {
+          "command": "kafgir.scanAccounts"
+        },
+        {
+          "command": "kafgir.refreshQuotas"
+        },
+        {
+          "command": "kafgir.addAccount"
+        },
+        {
+          "command": "kafgir.quickSwitchPreset"
+        },
+        {
+          "command": "kafgir.restartExtensionHost"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Kafgir Settings",
+      "properties": {
+        "kafgir.pollInterval": {
+          "type": "number",
+          "default": 60,
+          "description": "Polling interval in seconds for AI quota telemetry."
+        },
+        "kafgir.soundEffects": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable futuristic cybernetic audio feedback on clicks and account switches."
+        },
+        "kafgir.autoRestartExtensionHostOnSwitch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Restart extensions automatically after switching accounts so Codex, AntiGravity and Claude Code load the new login. When off, Kafgir asks first."
+        },
+        "kafgir.fieryIntensity": {
+          "type": "string",
+          "enum": [
+            "adaptive",
+            "hyper",
+            "calm",
+            "minimal"
+          ],
+          "default": "adaptive",
+          "description": "Flame animation intensity style."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.config.js",
+    "watch": "node esbuild.config.js --watch",
+    "compile": "tsc -p ./ --outDir out",
+    "preview": "node preview-server.js",
+    "package": "npx @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,12 @@
+.vscode/**
+.vscode-test/**
+src/**
+.playwright-mcp/**
+out/**
+preview-server.js
+tsconfig.json
+esbuild.config.js
+DESIGN.md
+.gitignore
+*.vsix
+**/*.map
