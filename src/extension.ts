@@ -1,6 +1,10 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 import { AccountManager, PROVIDER_LABEL } from './services/AccountManager';
 import { QuotaTracker } from './services/QuotaTracker';
+import { SkillTracker } from './services/SkillTracker';
+import * as claudeStatusLine from './services/auth/claudeStatusLine';
 import { StatusBarManager } from './services/StatusBarManager';
 import { KafgirViewProvider } from './providers/KafgirViewProvider';
 import { KafgirPanel } from './providers/KafgirPanel';
@@ -20,6 +24,14 @@ export async function activate(context: vscode.ExtensionContext) {
   quotaTracker.start();
   context.subscriptions.push({ dispose: () => quotaTracker.stop() });
 
+  const skillTracker = new SkillTracker(accountManager);
+  skillTracker.start();
+  context.subscriptions.push(
+    { dispose: () => skillTracker.stop() },
+    // Internal: lets "Sync Quotas" in the webview rescan skills too.
+    vscode.commands.registerCommand('kafgir.refreshSkills', () => skillTracker.refresh())
+  );
+
   // After a confirmed switch, sync that tool's quota right away, then twice more while the
   // tool finishes loading (Claude Code and Codex write fresh usage shortly after starting).
   const followUps: NodeJS.Timeout[] = [];
@@ -31,6 +43,63 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
     { dispose: () => followUps.forEach(clearTimeout) }
   );
+
+  // Live Claude usage: Claude Code's usage API rate-limits hard, so (with consent) read the
+  // limits Claude Code itself passes to its status line.
+  const setClaudeLiveUsage = async (on: boolean) => {
+    try {
+      if (on) await claudeStatusLine.install();
+      else await claudeStatusLine.uninstall();
+    } catch (err: any) {
+      vscode.window.showErrorMessage(`Kafgir: Couldn't update Claude Code's status line: ${err?.message ?? err}`);
+      return;
+    }
+    await context.globalState.update('kafgir.claudeLiveUsagePrompted', true);
+    accountManager.refreshViews();
+    void quotaTracker.refreshProvider('claude');
+    vscode.window.showInformationMessage(
+      on
+        ? 'Kafgir: Live Claude usage is on. Numbers update whenever Claude Code is in use.'
+        : 'Kafgir: Live Claude usage is off. Your previous status line was restored.'
+    );
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.enableClaudeLiveUsage', () => setClaudeLiveUsage(true)),
+    vscode.commands.registerCommand('kafgir.disableClaudeLiveUsage', () => setClaudeLiveUsage(false))
+  );
+  // Pick up Claude Code's status-line updates within a couple of seconds.
+  let claudeDebounce: NodeJS.Timeout | undefined;
+  const onStatusFile = () => {
+    clearTimeout(claudeDebounce);
+    claudeDebounce = setTimeout(() => void quotaTracker.refreshProvider('claude').catch(() => undefined), 1500);
+  };
+  try {
+    const dir = path.dirname(claudeStatusLine.statusFile());
+    fs.mkdirSync(dir, { recursive: true });
+    const watcher = fs.watch(dir, (_e, name) => {
+      if (name && String(name) === path.basename(claudeStatusLine.statusFile())) onStatusFile();
+    });
+    context.subscriptions.push({ dispose: () => { watcher.close(); clearTimeout(claudeDebounce); } });
+  } catch {
+    /* polling still picks it up */
+  }
+
+  if (
+    accountManager.getActiveProfile('claude') &&
+    !claudeStatusLine.isInstalled() &&
+    !context.globalState.get('kafgir.claudeLiveUsagePrompted')
+  ) {
+    void vscode.window
+      .showInformationMessage(
+        "Kafgir: Claude's usage API is rate-limited, so its numbers can lag. Read live usage from Claude Code's status line instead? This adds a small script to ~/.claude/settings.json; an existing status line keeps working.",
+        'Enable',
+        'Not now'
+      )
+      .then(async (choice) => {
+        if (choice === 'Enable') await setClaudeLiveUsage(true);
+        else if (choice === 'Not now') await context.globalState.update('kafgir.claudeLiveUsagePrompted', true);
+      });
+  }
 
   const statusBarManager = new StatusBarManager(accountManager);
   context.subscriptions.push(statusBarManager);

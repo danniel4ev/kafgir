@@ -8,6 +8,7 @@ import { adapters, claudeAdapter } from './auth/adapters';
 import { parseJson } from './auth/fsUtil';
 import { readJson } from './auth/fsUtil';
 import { agyCurrentUser, agyQuotaSummary } from './auth/agyHub';
+import * as claudeStatusLine from './auth/claudeStatusLine';
 
 interface Window {
   usedPercent: number;
@@ -21,7 +22,14 @@ interface Usage {
   /** Shown under the meters (e.g. AntiGravity's Claude & GPT group). */
   extra?: string;
   plan?: string;
+  /** True when the numbers come straight from the provider's usage API (now or on an earlier tick). */
+  live?: boolean;
 }
+
+/** Older than this, numbers are shown as last-known rather than current. */
+const STALE_AFTER_MS = 15 * 60_000;
+/** Older than this, numbers are not shown at all: they no longer describe the current windows. */
+const MAX_AGE_MS = 3 * 3_600_000;
 
 /** Why there's no usage, when we know (shown instead of the generic hint). */
 type NoUsage = { reason: string };
@@ -29,8 +37,9 @@ type NoUsage = { reason: string };
 /**
  * Reads real usage numbers the tools cache on disk. Nothing is guessed: when a tool
  * doesn't expose usage locally (AntiGravity), the quota is marked as unavailable.
- *   Claude Code → the usage endpoint Claude Code's /usage uses (with its own signed-in token),
- *                 falling back to `cachedUsageUtilization` in .claude.json
+ *   Claude Code → the newest of: the limits Claude Code passes its status line (saved by Kafgir's
+ *                 status-line script, when enabled), the usage endpoint /usage calls (heavily
+ *                 rate-limited), our last live reading, and `cachedUsageUtilization` in .claude.json
  *   Codex       → the usage endpoint Codex's /status uses (with its own signed-in token),
  *                 falling back to the latest `rate_limits` event in ~/.codex/sessions/**.jsonl
  *   AntiGravity → the local `agy` API (RetrieveUserQuotaSummary), only after it confirms
@@ -82,12 +91,17 @@ export class QuotaTracker {
     {
       const profile = this.accountManager.getActiveProfile(p);
       if (!profile) return;
-      const usage =
+      let usage: Usage | NoUsage | undefined =
         p === 'claude'
-          ? (await fetchClaudeUsage(profile)) ?? readClaudeUsage()
+          ? newest(await fetchClaudeUsage(profile), readClaudeStatusLine(profile), readClaudeUsage(profile))
           : p === 'openai'
           ? (await fetchCodexUsage(profile)) ?? readCodexUsage(profile)
           : await readAntigravityUsage(profile);
+      // A failed live request must not replace a newer reading with an older cached one.
+      const previous = previousUsage(profile);
+      if (previous && (!usage || (!('reason' in usage) && usage.observedAt < previous.observedAt))) {
+        usage = previous;
+      }
       const quota = buildQuota(profile, usage);
       this.accountManager.updateProfile(profile.id, { quota: quota as ProviderQuota });
     }
@@ -97,34 +111,85 @@ export class QuotaTracker {
 // ───────────────────────── sources ─────────────────────────
 
 /** GET with a short timeout; undefined on any failure (offline, expired token, …). */
-async function getJson(url: string, headers: Record<string, string>): Promise<any | undefined> {
+async function getJson(
+  url: string,
+  headers: Record<string, string>,
+  onStatus?: (status: number) => void
+): Promise<any | undefined> {
   try {
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(6000) });
+    onStatus?.(res.status);
     return res.ok ? await res.json() : undefined;
   } catch {
     return undefined;
   }
 }
 
+/**
+ * The usage endpoint rate-limits hard (polling every minute gets 429s). Ask at most every
+ * few minutes, back off further after each 429, and reuse the last live reading in between.
+ */
+const CLAUDE_MIN_GAP_MS = 3 * 60_000;
+let claudeNextFetchAt = 0;
+let claudeBackoffMs = 0;
+
 /** Live Claude usage for the signed-in account. Read-only, same request as Claude Code's /usage. */
 async function fetchClaudeUsage(profile: AccountProfile): Promise<Usage | undefined> {
+  if (Date.now() < claudeNextFetchAt) return undefined;
   const live = await adapters.claude.readLive();
   if (!live || adapters.claude.identify(live)?.email.toLowerCase() !== profile.email.toLowerCase()) return undefined;
   const oauth = parseJson(live.credentials)?.claudeAiOauth;
-  // Expired tokens are refreshed by Claude Code itself; fall back to its cache until then.
-  if (!oauth?.accessToken || (oauth.expiresAt && oauth.expiresAt < Date.now() + 60_000)) return undefined;
-  const data = await getJson('https://api.anthropic.com/api/oauth/usage', {
-    Authorization: `Bearer ${oauth.accessToken}`,
-    'anthropic-beta': 'oauth-2025-04-20'
-  });
+  // Expired tokens are refreshed by Claude Code itself the next time it runs.
+  if (!oauth?.accessToken || (oauth.expiresAt && oauth.expiresAt < Date.now())) return undefined;
+  let status = 0;
+  const data = await getJson(
+    'https://api.anthropic.com/api/oauth/usage',
+    { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
+    (s) => (status = s)
+  );
+  if (status === 429) {
+    claudeBackoffMs = Math.min(30 * 60_000, Math.max(5 * 60_000, claudeBackoffMs * 2));
+    claudeNextFetchAt = Date.now() + claudeBackoffMs;
+  } else if (data) {
+    claudeBackoffMs = 0;
+    claudeNextFetchAt = Date.now() + CLAUDE_MIN_GAP_MS;
+  }
   if (!data) return undefined;
-  const win = (w: any): Window | undefined =>
-    w && typeof w.utilization === 'number'
-      ? { usedPercent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : undefined }
-      : undefined;
-  const session = win(data.five_hour);
-  const weekly = win(data.seven_day);
-  return session || weekly ? { session, weekly, observedAt: Date.now() } : undefined;
+  const session = claudeWindow(data.five_hour);
+  const weekly = claudeWindow(data.seven_day);
+  return session || weekly ? { session, weekly, observedAt: Date.now(), live: true } : undefined;
+}
+
+function claudeWindow(w: any): Window | undefined {
+  return w && typeof w.utilization === 'number'
+    ? { usedPercent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : undefined }
+    : undefined;
+}
+
+function newest(...found: (Usage | undefined)[]): Usage | undefined {
+  return found.reduce<Usage | undefined>((a, b) => (b && (!a || b.observedAt > a.observedAt) ? b : a), undefined);
+}
+
+/** What Claude Code last passed its status line, if written after this account was switched in. */
+function readClaudeStatusLine(profile: AccountProfile): Usage | undefined {
+  const l = claudeStatusLine.readLimits();
+  if (!l || (profile.activeSince && l.observedAt < profile.activeSince)) return undefined;
+  return { session: l.fiveHour, weekly: l.sevenDay, observedAt: l.observedAt, live: true };
+}
+
+/**
+ * Our own last reading from the usage API for this account, so a failed request doesn't fall
+ * back to older data. Only readings stamped with `liveAt` qualify (never cache-derived ones).
+ */
+function previousUsage(profile: AccountProfile): Usage | undefined {
+  const q = profile.quota;
+  if (!q || q.source !== 'live' || !q.liveAt) return undefined;
+  const win = (m: LimitMetric | undefined): Window | undefined =>
+    m && m.available !== false ? { usedPercent: m.usedPercent, resetsAt: m.resetTimestamp } : undefined;
+  const session = win(q.sessionLimit);
+  const weekly = win(q.weeklyLimit);
+  if (!session && !weekly) return undefined;
+  return { session, weekly, observedAt: q.liveAt, plan: q.planName || undefined, live: true };
 }
 
 /** Live Codex usage for the signed-in account. Read-only, same request as Codex's /status. */
@@ -150,21 +215,29 @@ async function fetchCodexUsage(profile: AccountProfile): Promise<Usage | undefin
     session: win(rl.primary_window),
     weekly: win(rl.secondary_window),
     observedAt: Date.now(),
+    live: true,
     plan,
     extra: rl.limit_reached ? 'Limit reached' : undefined
   };
 }
 
-function readClaudeUsage(): Usage | undefined {
-  const util = readJson(claudeAdapter.configPath)?.cachedUsageUtilization?.utilization;
+/**
+ * Claude Code's own cache. It is only refreshed when /usage is opened, so it is stamped
+ * with its real fetch time (never "now") and ignored when it belongs to another account.
+ */
+function readClaudeUsage(profile: AccountProfile): Usage | undefined {
+  const cfg = readJson(claudeAdapter.configPath);
+  const cached = cfg?.cachedUsageUtilization;
+  const util = cached?.utilization;
   if (!util) return undefined;
-  const win = (w: any): Window | undefined =>
-    w && typeof w.utilization === 'number'
-      ? { usedPercent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : undefined }
-      : undefined;
-  const session = win(util.five_hour);
-  const weekly = win(util.seven_day);
-  return session || weekly ? { session, weekly, observedAt: Date.now() } : undefined;
+  const owner = cfg?.oauthAccount;
+  if (cached.accountUuid && owner?.accountUuid && cached.accountUuid !== owner.accountUuid) return undefined;
+  if (owner?.emailAddress && owner.emailAddress.toLowerCase() !== profile.email.toLowerCase()) return undefined;
+  const observedAt = typeof cached.fetchedAtMs === 'number' ? cached.fetchedAtMs : 0;
+  if (!observedAt || (profile.activeSince && observedAt < profile.activeSince)) return undefined;
+  const session = claudeWindow(util.five_hour);
+  const weekly = claudeWindow(util.seven_day);
+  return session || weekly ? { session, weekly, observedAt } : undefined;
 }
 
 /** Newest Codex session files first (sessions/YYYY/MM/DD/*.jsonl). */
@@ -278,6 +351,7 @@ async function readAntigravityUsage(profile: AccountProfile): Promise<Usage | No
     session: toWindow(bucket(gemini, '5h')),
     weekly: toWindow(bucket(gemini, 'weekly')),
     observedAt: Date.now(),
+    live: true,
     extra: extra || undefined,
     plan: user.planName ? `Google AI ${user.planName}` : undefined
   };
@@ -298,6 +372,14 @@ function formatCountdown(targetMs?: number): string {
   return hours > 0 ? `Resets in ${hours}h ${mins}m` : `Resets in ${mins}m`;
 }
 
+function formatAge(ms: number): string {
+  const mins = Math.round(ms / 60_000);
+  if (mins < 2) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+}
+
 function toMetric(name: string, w: Window | undefined): LimitMetric {
   if (!w) return { name, remainingPercent: 0, usedPercent: 0, resetLabel: 'No data', available: false };
   // A window whose reset time has passed is fully available again.
@@ -315,8 +397,16 @@ function toMetric(name: string, w: Window | undefined): LimitMetric {
 }
 
 function buildQuota(profile: AccountProfile, found: Usage | NoUsage | undefined): Partial<ProviderQuota> {
-  const usage = found && !('reason' in found) ? found : undefined;
-  const reason = found && 'reason' in found ? found.reason : undefined;
+  let usage = found && !('reason' in found) ? found : undefined;
+  let reason = found && 'reason' in found ? found.reason : undefined;
+  if (usage && Date.now() - usage.observedAt > MAX_AGE_MS) {
+    reason = `Last reading is ${formatAge(Date.now() - usage.observedAt).replace(' ago', '')} old. ${
+      profile.provider === 'claude' && !claudeStatusLine.isInstalled()
+        ? 'Enable live Claude usage to keep it current'
+        : `Use ${PROVIDER_NAME[profile.provider]} to refresh it`
+    }`;
+    usage = undefined;
+  }
   const names =
     profile.provider === 'claude'
       ? { s: 'Session (5h)', w: 'Weekly (7d)' }
@@ -341,15 +431,17 @@ function buildQuota(profile: AccountProfile, found: Usage | NoUsage | undefined)
     sessionLimit.available ? sessionLimit.remainingPercent : 100,
     weeklyLimit.available ? weeklyLimit.remainingPercent : 100
   );
-  const ago = Math.max(0, Math.round((Date.now() - usage.observedAt) / 60_000));
+  const ageMs = Math.max(0, Date.now() - usage.observedAt);
+  const stale = ageMs > STALE_AFTER_MS;
   return {
     source: 'live',
     updatedAt: usage.observedAt,
+    liveAt: usage.live ? usage.observedAt : undefined,
+    stale,
     sessionLimit,
     weeklyLimit,
     remainingQuotaLabel: `${sessionLimit.remainingPercent}% session • ${weeklyLimit.remainingPercent}% weekly`,
-    extraUsageInfo:
-      usage.extra ?? (ago < 2 ? 'Updated just now' : `Updated ${ago < 60 ? `${ago}m` : `${Math.round(ago / 60)}h`} ago`),
+    extraUsageInfo: usage.extra ?? `Updated ${formatAge(ageMs)}`,
     ...(usage.plan ? { planName: usage.plan, tierName: usage.plan } : {}),
     tokensRemaining: Math.round(((profile.quota?.tokensLimit || 1_000_000) * lowest) / 100),
     status: lowest < 25 ? 'critical' : lowest < 60 ? 'warning' : 'healthy'

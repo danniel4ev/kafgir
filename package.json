@@ -2,7 +2,7 @@
   "name": "kafgir",
   "displayName": "Kafgir (کفگیر): AI Quota & Account Switcher",
   "description": "Real-time quota telemetry & 1-click account switching for GPT Codex, AntiGravity, and Claude Code with venom & fiery UI.",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "publisher": "kafgir-labs",
   "author": "Mahdi Yaghoubi",
   "license": "MIT",
@@ -97,6 +97,16 @@
         "title": "Kafgir: Restart Extension Host (Hot-Reload AI Services)",
         "category": "Kafgir",
         "icon": "$(sync)"
+      },
+      {
+        "command": "kafgir.enableClaudeLiveUsage",
+        "title": "Kafgir: Enable Live Claude Usage (via Claude Code status line)",
+        "category": "Kafgir"
+      },
+      {
+        "command": "kafgir.disableClaudeLiveUsage",
+        "title": "Kafgir: Disable Live Claude Usage",
+        "category": "Kafgir"
       }
     ],
     "menus": {
@@ -138,6 +148,12 @@
         },
         {
           "command": "kafgir.restartExtensionHost"
+        },
+        {
+          "command": "kafgir.enableClaudeLiveUsage"
+        },
+        {
+          "command": "kafgir.disableClaudeLiveUsage"
         }
       ]
     },

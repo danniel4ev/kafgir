@@ -43,6 +43,10 @@ export interface ProviderQuota {
   /** 'live' = read from the tool's own cache; 'none' = no real data available. */
   source?: 'live' | 'none';
   updatedAt?: number;
+  /** True when the numbers are a last-known reading rather than a fresh one. */
+  stale?: boolean;
+  /** When these numbers came from the provider's usage API; unset for cache/log-derived readings. */
+  liveAt?: number;
 }
 
 export interface AccountProfile {
@@ -76,6 +80,36 @@ export interface GlobalPreset {
   };
 }
 
+export interface LiveSkill {
+  name: string;
+  /** When the agent loaded it in this session. */
+  loadedAt: number;
+  /** Loaded during the turn the agent is working on right now. */
+  inUse: boolean;
+  origin?: 'user' | 'plugin' | 'builtin' | 'project';
+}
+
+/** An open agent session that has loaded at least one skill. */
+export interface LiveSession {
+  id: string;
+  /** Project folder, thread title or chat name. */
+  label: string;
+  /** The agent is working on a turn right now. */
+  busy: boolean;
+  lastActivity: number;
+  skills: LiveSkill[];
+}
+
+export interface SkillReport {
+  sessions: LiveSession[];
+  /** Open sessions, including ones with no skills loaded. */
+  openSessions: number;
+  /** Most recent skill load seen, for the empty state. */
+  lastUsed?: { name: string; at: number };
+  /** Why nothing can be shown (e.g. sqlite3 missing). */
+  note?: string;
+}
+
 export interface TelemetryState {
   profiles: AccountProfile[];
   globalPresets: GlobalPreset[];
@@ -86,6 +120,9 @@ export interface TelemetryState {
   autoSwapCli: boolean;
   isDevelopment?: boolean;
   pendingLogin?: PendingLoginInfo;
+  skills?: Partial<Record<AIProvider, SkillReport>>;
+  /** Kafgir's status-line script is feeding it Claude Code's live usage limits. */
+  claudeLiveUsage?: boolean;
 }
 
 export interface PendingLoginInfo {
@@ -109,7 +146,8 @@ export interface WebviewMessage {
     | 'simulateTokenBurn'
     | 'toggleSound'
     | 'toggleAutoSwapCli'
-    | 'restartExtensionHost';
+    | 'restartExtensionHost'
+    | 'enableClaudeLiveUsage';
   payload?: any;
 }
 

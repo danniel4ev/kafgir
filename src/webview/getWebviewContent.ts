@@ -34,9 +34,9 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       --font-body: 'Inter', -apple-system, sans-serif;
       --font-fa: 'Vazirmatn', sans-serif;
 
-      --color-openai: #10a37f;
+      --color-openai: #cbd5e1;
       --color-gemini: #4285f4;
-      --color-claude: #d97706;
+      --color-claude: #d97757;
 
       --venom-green: #00ff88;
       --venom-purple: #9d4edd;
@@ -414,21 +414,21 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
     }
 
     .avatar-openai {
-      background: linear-gradient(135deg, rgba(16, 163, 127, 0.2), rgba(16, 163, 127, 0.4));
-      border: 1px solid rgba(16, 163, 127, 0.5);
-      color: #10a37f;
+      background: linear-gradient(135deg, rgba(226, 232, 240, 0.12), rgba(148, 163, 184, 0.28));
+      border: 1px solid rgba(203, 213, 225, 0.5);
+      color: #e2e8f0;
     }
 
     .avatar-gemini {
-      background: linear-gradient(135deg, rgba(66, 133, 244, 0.2), rgba(155, 81, 224, 0.3));
-      border: 1px solid rgba(66, 133, 244, 0.5);
-      color: #4285f4;
+      background: linear-gradient(135deg, rgba(66, 133, 244, 0.26), rgba(255, 138, 31, 0.22));
+      border: 1px solid rgba(66, 133, 244, 0.55);
+      color: #8ab4ff;
     }
 
     .avatar-claude {
-      background: linear-gradient(135deg, rgba(217, 119, 6, 0.2), rgba(245, 158, 11, 0.3));
-      border: 1px solid rgba(217, 119, 6, 0.5);
-      color: #f59e0b;
+      background: linear-gradient(135deg, rgba(217, 119, 87, 0.24), rgba(245, 165, 36, 0.26));
+      border: 1px solid rgba(217, 119, 87, 0.55);
+      color: #f2a77f;
     }
 
     .col-title {
@@ -481,175 +481,310 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       50% { transform: scale(1.3); opacity: 0.6; }
     }
 
-    /* FIERY QUOTA REACTOR GAUGE */
-    .fiery-reactor-card {
-      background: rgba(6, 9, 14, 0.85);
-      border: 1px solid var(--border-subtle);
-      border-radius: 16px;
-      padding: 18px;
+
+
+    /* QUOTA REACTOR: one card per provider, bubbles behind, 5-hour / weekly tabs on top.
+       --brand-* tint the frame (provider identity); --tone-h tints the bubbles and numbers
+       (how much quota is left in the selected window: green → yellow → red). */
+    @property --tone-h { syntax: '<number>'; inherits: true; initial-value: 142; }
+    @property --frame-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+    #col-openai { --brand-a: #e2e8f0; --brand-b: #94a3b8; --brand-c: #f8fafc; --brand-d: #64748b; --brand-ink: #e2e8f0; }
+    #col-gemini { --brand-a: #4285f4; --brand-b: #ff8a1f; --brand-c: #fbbc04; --brand-d: #34a853; --brand-ink: #8ab4ff; }
+    #col-claude { --brand-a: #d97757; --brand-b: #f5a524; --brand-c: #fcd581; --brand-d: #c2410c; --brand-ink: #f2a77f; }
+
+    .provider-column {
+      border-color: color-mix(in srgb, var(--brand-a) 18%, transparent);
+    }
+    .provider-column:hover {
+      border-color: color-mix(in srgb, var(--brand-a) 34%, transparent);
+    }
+
+    .quota-reactor {
+      --tone: hsl(var(--tone-h) 78% 58%);
+      --tone-soft: hsl(var(--tone-h) 80% 58% / 0.16);
       position: relative;
-      overflow: hidden;
+      isolation: isolate;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      padding: 12px 14px 14px;
+      border-radius: 18px;
+      border: 1.5px solid transparent;
+      background:
+        linear-gradient(180deg, rgba(8, 11, 18, 0.96), rgba(5, 7, 11, 0.98)) padding-box,
+        conic-gradient(from var(--frame-angle), var(--brand-a), var(--brand-b), var(--brand-c), var(--brand-d), var(--brand-a)) border-box;
+      box-shadow:
+        0 14px 32px -18px color-mix(in srgb, var(--brand-a) 60%, transparent),
+        0 2px 8px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      container-type: inline-size;
+      transition: --tone-h 700ms cubic-bezier(0.16, 1, 0.3, 1);
+      animation: frameTurn 18s linear infinite;
     }
 
-    .reactor-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      position: relative;
-      z-index: 2;
+    @keyframes frameTurn { to { --frame-angle: 360deg; } }
+
+    .reactor-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+      display: block;
+      pointer-events: none;
     }
 
-    .reactor-heading {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: var(--text-secondary);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .reactor-reset {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    /* DUAL-TIER USAGE HUD */
-    .usage-dual-grid {
+    .reactor-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      position: relative;
-      z-index: 2;
-    }
-
-    .usage-meter-box {
-      background: rgba(15, 23, 42, 0.7);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 4px;
+      padding: 3px;
       border-radius: 12px;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      position: relative;
-      overflow: hidden;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+      background: rgba(0, 0, 0, 0.42);
+      border: 1px solid color-mix(in srgb, var(--brand-a) 20%, rgba(255, 255, 255, 0.06));
     }
 
-    .usage-meter-box::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background: linear-gradient(90deg, transparent, var(--venom-green), transparent);
-      opacity: 0.8;
-    }
-
-    .usage-meter-box.weekly::before {
-      background: linear-gradient(90deg, transparent, #00f0ff, transparent);
-    }
-
-    .meter-label-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .meter-type-title {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      color: var(--text-secondary);
+    .reactor-tab {
+      appearance: none;
       display: flex;
       align-items: center;
-      gap: 5px;
-    }
-
-    .meter-val-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
       gap: 6px;
-    }
-
-    .meter-huge-pct {
+      min-width: 0;
+      min-height: 34px;
+      padding: 6px 10px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-secondary);
       font-family: var(--font-display);
-      font-size: 32px;
-      font-weight: 900;
-      line-height: 1;
-      letter-spacing: -0.5px;
-      color: #00f0ff;
-      text-shadow: 0 0 16px rgba(0, 240, 255, 0.6);
-    }
-
-    .meter-huge-pct.calm {
-      color: #00ff88;
-      text-shadow: 0 0 16px rgba(0, 255, 136, 0.6);
-    }
-
-    .meter-huge-pct.warm {
-      color: #ffb703;
-      text-shadow: 0 0 16px rgba(255, 183, 3, 0.6);
-    }
-
-    .meter-huge-pct.critical {
-      color: #ff1744;
-      text-shadow: 0 0 16px rgba(255, 23, 68, 0.8);
-    }
-
-    .meter-used-tag {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--text-muted);
+      font-size: 13px;
       font-weight: 600;
+      cursor: pointer;
+      transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
     }
-
-    .meter-bar-track {
-      width: 100%;
-      height: 6px;
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 99px;
-      overflow: hidden;
-      position: relative;
+    .reactor-tab:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.04); }
+    .reactor-tab[aria-selected="true"] {
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--brand-a) 13%, rgba(255, 255, 255, 0.04));
+      border-color: color-mix(in srgb, var(--brand-a) 45%, transparent);
     }
-
-    .meter-bar-fill {
-      height: 100%;
-      border-radius: 99px;
-      background: linear-gradient(90deg, #00ff88, #00f0ff);
-      box-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
-      transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .meter-bar-fill.warm {
-      background: linear-gradient(90deg, #ffb703, #fb8500);
-      box-shadow: 0 0 8px rgba(251, 133, 0, 0.7);
-    }
-
-    .meter-bar-fill.critical {
-      background: linear-gradient(90deg, #ff1744, #d90429);
-      box-shadow: 0 0 8px rgba(255, 23, 68, 0.8);
-    }
-
-    .meter-reset-badge {
+    .reactor-tab:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+    .reactor-tab .i { width: 15px; height: 15px; flex-shrink: 0; }
+    .tab-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tab-pct {
+      margin-left: auto;
       font-family: var(--font-mono);
-      font-size: 10px;
-      color: #94a3b8;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--tab-tone, var(--text-muted));
+    }
+
+    .reactor-readout { display: flex; flex-direction: column; gap: 10px; }
+
+    .readout-main { display: flex; align-items: flex-end; gap: 12px; min-width: 0; }
+    .readout-pct {
+      font-family: var(--font-display);
+      font-size: 46px;
+      font-weight: 800;
+      line-height: 0.9;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: hsl(var(--tone-h) 85% 64%);
+      text-shadow: 0 2px 22px hsl(var(--tone-h) 90% 55% / 0.35);
+    }
+    .readout-pct small { font-size: 0.48em; font-weight: 700; margin-left: 2px; opacity: 0.8; }
+    .quota-reactor[data-state="unknown"] .readout-pct { color: var(--text-muted); text-shadow: none; }
+
+    .readout-caption { display: flex; flex-direction: column; gap: 2px; padding-bottom: 3px; min-width: 0; }
+    .readout-state {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+      color: hsl(var(--tone-h) 70% 74%);
+    }
+    .quota-reactor[data-state="unknown"] .readout-state { color: var(--text-secondary); }
+    .readout-used {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .readout-bar {
+      height: 6px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .readout-bar > span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, hsl(var(--tone-h) 85% 48%), hsl(var(--tone-h) 90% 64%));
+      transform-origin: left center;
+      transform: scaleX(var(--fill, 0));
+      transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .readout-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      min-width: 0;
+    }
+    .readout-reset { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .readout-reset .i { width: 13px; height: 13px; flex-shrink: 0; }
+    .readout-fresh { white-space: nowrap; color: var(--text-muted); }
+    .readout-fresh.stale { color: #fbbf24; }
+
+    .i { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .section-label {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+    .section-label .i { width: 14px; height: 14px; color: var(--brand-ink); }
+
+    /* SKILLS USED */
+    .skills-block { display: flex; flex-direction: column; gap: 8px; }
+    .skills-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .skills-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
       white-space: nowrap;
+    }
+    .skills-status[data-live="true"] { color: #6ee7a8; }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6);
+      animation: livePulse 1.6s ease-out infinite;
+    }
+    @keyframes livePulse {
+      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+      100% { box-shadow: 0 0 0 7px rgba(52, 211, 153, 0); }
+    }
+    .skills-list, .skill-rows { list-style: none; display: flex; flex-direction: column; }
+    .skills-list { gap: 8px; }
+    .skill-session {
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--brand-a) 14%, rgba(255, 255, 255, 0.05));
+      background: rgba(255, 255, 255, 0.015);
       overflow: hidden;
-      text-overflow: ellipsis;
+    }
+    .skill-session-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .skill-session-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .skill-session-state { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+    .skill-session-state.busy { color: #6ee7a8; }
+    .skill-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      transition: background-color 300ms ease;
+    }
+    .skill-row + .skill-row { border-top: 1px solid rgba(255, 255, 255, 0.035); }
+    .skill-row.in-use { background: color-mix(in srgb, var(--brand-a) 12%, transparent); }
+    .skill-name {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .skill-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .skill-origin {
+      flex-shrink: 0;
+      font-family: var(--font-body);
+      font-size: 9.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--text-secondary);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .skill-status { flex-shrink: 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); white-space: nowrap; }
+    .skill-status.in-use {
+      font-weight: 700;
+      color: var(--brand-ink);
+      padding: 2px 7px;
+      border-radius: 99px;
+      border: 1px solid color-mix(in srgb, var(--brand-a) 50%, transparent);
+    }
+    .skills-empty {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.1);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .skills-empty small { display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; }
+
+    .mini-stat-email, .mini-stat-tier { font-size: 10px; }
+
+    .live-usage-callout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--brand-a) 40%, transparent);
+      background: color-mix(in srgb, var(--brand-a) 9%, transparent);
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--text-secondary);
+    }
+    .live-usage-callout[hidden] { display: none; }
+    .live-usage-callout .btn-venom-sm { flex-shrink: 0; white-space: nowrap; }
+    @container (max-width: 300px) { .live-usage-callout { flex-direction: column; align-items: stretch; } }
+
+    /* Narrow sidebars: drop tab icons before labels get cut. */
+    @container (max-width: 300px) {
+      .reactor-tab { padding: 6px 8px; gap: 4px; }
+      .reactor-tab .i { display: none; }
+      .readout-pct { font-size: 40px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .quota-reactor { animation: none; transition: none; }
+      .live-dot { animation: none; }
+      .readout-bar > span { transition: none; }
     }
 
     .quota-plan-strip {
@@ -692,24 +827,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       text-align: right;
     }
 
-    .fire-canvas-container {
-      width: 100%;
-      height: 85px;
-      border-radius: 12px;
-      position: relative;
-      overflow: hidden;
-      background: #040508;
-      border: 1px solid rgba(255, 255, 255, 0.05);
-    }
 
-    .fire-canvas {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
 
     .mini-telemetry-grid {
       display: grid;
@@ -718,15 +836,10 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
     }
 
     /* Grid/flex children must be allowed to shrink, or long emails push the layout sideways. */
-    .provider-grid > *, .usage-dual-grid > *, .mini-telemetry-grid > *,
+    .provider-grid > *, .mini-telemetry-grid > *,
     .profile-identity, .profile-names, .col-title-wrap, .col-title-wrap > div,
     .manage-profile-identity, .manage-profile-identity > div, .manage-create-form, .manage-modal-card { min-width: 0; }
     .mini-stat-val, .profile-email, .profile-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    .meter-huge-pct.unknown {
-      color: var(--text-muted);
-      text-shadow: none;
-    }
 
     .profile-warn {
       font-family: var(--font-mono);
@@ -801,29 +914,12 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       .col-title {
         font-size: 15px;
       }
-      .fiery-reactor-card {
-        padding: 10px;
-      }
-      .usage-meter-box {
-        padding: 8px 10px;
-        gap: 6px;
-      }
-      .meter-huge-pct {
-        font-size: 22px;
-      }
-      .meter-reset-badge {
-        font-size: 9.5px;
-      }
       .profile-card {
         padding: 10px 12px;
       }
       .profile-card-top {
         gap: 8px;
         flex-wrap: wrap;
-      }
-      .meter-label-row {
-        flex-wrap: wrap;
-        gap: 2px 6px;
       }
       .quota-plan-strip {
         flex-wrap: wrap;
@@ -900,12 +996,9 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       }
     }
 
-    .meter-type-title, .profile-card .btn-venom-sm { white-space: nowrap; }
+    .profile-card .btn-venom-sm { white-space: nowrap; }
 
     @media (max-width: 360px) {
-      .usage-dual-grid {
-        grid-template-columns: 1fr;
-      }
       .hud-actions {
         grid-template-columns: 36px 1fr;
       }
@@ -1870,78 +1963,8 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           </div>
         </div>
 
-        <div class="fiery-reactor-card">
-          <!-- Dual Usage Gauges: Hourly & Weekly -->
-          <div class="usage-dual-grid">
-            <!-- Hourly / 5h Session Meter -->
-            <div class="usage-meter-box hourly">
-              <div class="meter-label-row">
-                <span class="meter-type-title">⚡ 5-Hour</span>
-                <span class="meter-used-tag" id="hourly-used-openai">0% used</span>
-              </div>
-              <div class="meter-val-row">
-                <div class="meter-huge-pct calm" id="hourly-pct-openai">—</div>
-                <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">REM</div>
-              </div>
-              <div class="meter-bar-track">
-                <div class="meter-bar-fill" id="hourly-bar-openai" style="width: 100%;"></div>
-              </div>
-              <div class="meter-reset-badge">
-                <span>⏳</span>
-                <span id="hourly-reset-openai">—</span>
-              </div>
-            </div>
-
-            <!-- Weekly 7-Day Meter -->
-            <div class="usage-meter-box weekly">
-              <div class="meter-label-row">
-                <span class="meter-type-title">📅 Weekly</span>
-                <span class="meter-used-tag" id="weekly-used-openai">0% used</span>
-              </div>
-              <div class="meter-val-row">
-                <div class="meter-huge-pct calm" id="weekly-pct-openai">—</div>
-                <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">REM</div>
-              </div>
-              <div class="meter-bar-track">
-                <div class="meter-bar-fill" id="weekly-bar-openai" style="width: 100%;"></div>
-              </div>
-              <div class="meter-reset-badge">
-                <span>📅</span>
-                <span id="weekly-reset-openai">—</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Remaining Quota & Plan Strip -->
-          <div class="quota-plan-strip">
-            <span class="plan-chip" id="plan-badge-openai">—</span>
-            <span class="plan-detail-text" id="extra-info-openai"></span>
-          </div>
-
-          <!-- Fiery Plasma Combustion Visualizer -->
-          <div class="fire-canvas-container">
-            <canvas class="fire-canvas" id="canvas-fire-openai"></canvas>
-          </div>
-
-          <div class="mini-telemetry-grid">
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Account</div>
-              <div class="mini-stat-val" id="email-openai" style="font-size: 10px; overflow: hidden; text-overflow: ellipsis;">—</div>
-            </div>
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Usage Data</div>
-              <div class="mini-stat-val" id="source-openai">—</div>
-            </div>
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Tier</div>
-              <div class="mini-stat-val" style="font-size: 10px;" id="tier-openai">—</div>
-            </div>
-          </div>
-        </div>
-
-        <div style="font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 1px;">
-          Accounts & Switcher:
-        </div>
+        ${providerBody('openai')}
+        <h3 class="section-label">Accounts</h3>
         <div class="profile-list" id="list-openai"></div>
       </div>
 
@@ -1965,78 +1988,8 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           </div>
         </div>
 
-        <div class="fiery-reactor-card">
-          <!-- Dual Usage Gauges: Hourly & Weekly -->
-          <div class="usage-dual-grid">
-            <!-- Hourly / 5-Hour Meter -->
-            <div class="usage-meter-box hourly">
-              <div class="meter-label-row">
-                <span class="meter-type-title">⚡ 5-Hour</span>
-                <span class="meter-used-tag" id="hourly-used-gemini">0% used</span>
-              </div>
-              <div class="meter-val-row">
-                <div class="meter-huge-pct calm" id="hourly-pct-gemini">—</div>
-                <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">REM</div>
-              </div>
-              <div class="meter-bar-track">
-                <div class="meter-bar-fill" id="hourly-bar-gemini" style="width: 100%;"></div>
-              </div>
-              <div class="meter-reset-badge">
-                <span>⏳</span>
-                <span id="hourly-reset-gemini">—</span>
-              </div>
-            </div>
-
-            <!-- Weekly Meter -->
-            <div class="usage-meter-box weekly">
-              <div class="meter-label-row">
-                <span class="meter-type-title">📅 Weekly</span>
-                <span class="meter-used-tag" id="weekly-used-gemini">0% used</span>
-              </div>
-              <div class="meter-val-row">
-                <div class="meter-huge-pct calm" id="weekly-pct-gemini">—</div>
-                <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">REM</div>
-              </div>
-              <div class="meter-bar-track">
-                <div class="meter-bar-fill" id="weekly-bar-gemini" style="width: 100%;"></div>
-              </div>
-              <div class="meter-reset-badge">
-                <span>📅</span>
-                <span id="weekly-reset-gemini">—</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Remaining Quota & Plan Strip -->
-          <div class="quota-plan-strip">
-            <span class="plan-chip" id="plan-badge-gemini">—</span>
-            <span class="plan-detail-text" id="extra-info-gemini"></span>
-          </div>
-
-          <!-- Fiery Plasma Combustion Visualizer -->
-          <div class="fire-canvas-container">
-            <canvas class="fire-canvas" id="canvas-fire-gemini"></canvas>
-          </div>
-
-          <div class="mini-telemetry-grid">
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Account</div>
-              <div class="mini-stat-val" id="email-gemini" style="font-size: 10px; overflow: hidden; text-overflow: ellipsis;">—</div>
-            </div>
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Usage Data</div>
-              <div class="mini-stat-val" id="source-gemini">—</div>
-            </div>
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Tier</div>
-              <div class="mini-stat-val" style="font-size: 10px;" id="tier-gemini">—</div>
-            </div>
-          </div>
-        </div>
-
-        <div style="font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 1px;">
-          Accounts & Switcher:
-        </div>
+        ${providerBody('gemini')}
+        <h3 class="section-label">Accounts</h3>
         <div class="profile-list" id="list-gemini"></div>
       </div>
 
@@ -2062,78 +2015,8 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           </div>
         </div>
 
-        <div class="fiery-reactor-card">
-          <!-- Dual Usage Gauges: Hourly & Weekly -->
-          <div class="usage-dual-grid">
-            <!-- Hourly / Session (5hr) Meter -->
-            <div class="usage-meter-box hourly">
-              <div class="meter-label-row">
-                <span class="meter-type-title">⚡ 5-Hour</span>
-                <span class="meter-used-tag" id="hourly-used-claude">6% used</span>
-              </div>
-              <div class="meter-val-row">
-                <div class="meter-huge-pct calm" id="hourly-pct-claude">—</div>
-                <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">REM</div>
-              </div>
-              <div class="meter-bar-track">
-                <div class="meter-bar-fill" id="hourly-bar-claude" style="width: 94%;"></div>
-              </div>
-              <div class="meter-reset-badge">
-                <span>⏳</span>
-                <span id="hourly-reset-claude">—</span>
-              </div>
-            </div>
-
-            <!-- Weekly (7 day) Meter -->
-            <div class="usage-meter-box weekly">
-              <div class="meter-label-row">
-                <span class="meter-type-title">📅 Weekly</span>
-                <span class="meter-used-tag" id="weekly-used-claude">14% used</span>
-              </div>
-              <div class="meter-val-row">
-                <div class="meter-huge-pct calm" id="weekly-pct-claude">—</div>
-                <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">REM</div>
-              </div>
-              <div class="meter-bar-track">
-                <div class="meter-bar-fill" id="weekly-bar-claude" style="width: 86%;"></div>
-              </div>
-              <div class="meter-reset-badge">
-                <span>📅</span>
-                <span id="weekly-reset-claude">—</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Remaining Quota & Plan Strip -->
-          <div class="quota-plan-strip">
-            <span class="plan-chip" id="plan-badge-claude">—</span>
-            <span class="plan-detail-text" id="extra-info-claude"></span>
-          </div>
-
-          <!-- Fiery Plasma Combustion Visualizer -->
-          <div class="fire-canvas-container">
-            <canvas class="fire-canvas" id="canvas-fire-claude"></canvas>
-          </div>
-
-          <div class="mini-telemetry-grid">
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Account</div>
-              <div class="mini-stat-val" id="email-claude" style="font-size: 10px; overflow: hidden; text-overflow: ellipsis;">—</div>
-            </div>
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Usage Data</div>
-              <div class="mini-stat-val" id="source-claude">—</div>
-            </div>
-            <div class="mini-stat-box">
-              <div class="mini-stat-lbl">Tier</div>
-              <div class="mini-stat-val" style="font-size: 10px;" id="tier-claude">—</div>
-            </div>
-          </div>
-        </div>
-
-        <div style="font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 1px;">
-          Accounts & Switcher:
-        </div>
+        ${providerBody('claude')}
+        <h3 class="section-label">Accounts</h3>
         <div class="profile-list" id="list-claude"></div>
       </div>
 
@@ -2367,142 +2250,255 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
 
     const synth = new SoundSynth();
 
-    // FIERY PLASMA & JSON TOKEN PARTICLE CANVAS
-    class FieryCanvas {
-      constructor(canvasId, provider) {
+    // BUBBLE FIELD: rising bubbles behind each quota card. Their hue follows how much of the
+    // selected window is left; a busier window (more used) gets more, faster bubbles.
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    /** Remaining % → hue: 0 = red, ~45 = amber, 142 = green. */
+    function toneHue(rem) {
+      const r = Math.max(0, Math.min(100, rem));
+      return r <= 50 ? (r / 50) * 45 : 45 + ((r - 50) / 50) * 97;
+    }
+
+    function toneLabel(rem) {
+      return rem >= 50 ? 'Plenty left' : rem >= 20 ? 'Running low' : rem > 0 ? 'Almost out' : 'Limit reached';
+    }
+
+    class BubbleField {
+      constructor(canvasId) {
         this.canvas = document.getElementById(canvasId);
-        this.provider = provider;
         if (!this.canvas) return;
         this.ctx = this.canvas.getContext('2d');
-        this.particles = [];
-        this.jsonTokens = [];
-        this.quotaPct = 100;
+        this.hue = 142;
+        this.targetHue = 142;
+        this.energy = 0.3; // 0 calm … 1 frantic
+        this.known = true;
+        this.visible = true;
+        this.bubbles = [];
+        this.frame = 0;
+
+        const host = this.canvas.parentElement;
+        new ResizeObserver(() => this.resize()).observe(host);
+        new IntersectionObserver((entries) => {
+          this.visible = entries.some((e) => e.isIntersecting);
+          this.kick();
+        }).observe(host);
+        document.addEventListener('visibilitychange', () => this.kick());
+        reduceMotion.addEventListener?.('change', () => this.kick());
         this.resize();
-        window.addEventListener('resize', () => this.resize());
-        this.initParticles();
-        this.animate();
       }
 
       resize() {
-        if (!this.canvas) return;
         const rect = this.canvas.parentElement.getBoundingClientRect();
-        this.canvas.width = rect.width;
-        this.canvas.height = rect.height;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        this.w = rect.width;
+        this.h = rect.height;
+        this.canvas.width = Math.round(rect.width * dpr);
+        this.canvas.height = Math.round(rect.height * dpr);
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.seed();
+        this.kick();
       }
 
-      setQuota(pct) {
-        this.quotaPct = Math.max(0, Math.min(100, pct));
+      seed() {
+        const target = Math.round(18 + this.energy * 30);
+        while (this.bubbles.length < target) this.bubbles.push(this.spawn(true));
+        this.bubbles.length = target;
       }
 
-      initParticles() {
-        const count = 45;
-        this.particles = [];
-        for (let i = 0; i < count; i++) {
-          this.particles.push(this.createParticle());
-        }
-
-        const glyphs = ['{}', '[]', '0x7F', '"tpm":92%', '"rpm":OK', 'STREAM', '45k', 'REFILL', '0x1A'];
-        this.jsonTokens = [];
-        for (let i = 0; i < 5; i++) {
-          this.jsonTokens.push({
-            text: glyphs[Math.floor(Math.random() * glyphs.length)],
-            x: Math.random() * (this.canvas?.width || 300),
-            y: (this.canvas?.height || 80) + Math.random() * 40,
-            vy: 0.4 + Math.random() * 0.7,
-            alpha: 0.1 + Math.random() * 0.5,
-            size: 9 + Math.floor(Math.random() * 3)
-          });
-        }
-      }
-
-      createParticle() {
-        const w = this.canvas ? this.canvas.width : 300;
-        const h = this.canvas ? this.canvas.height : 85;
+      spawn(anywhere) {
+        const r = 1.5 + Math.random() * Math.random() * 9;
         return {
-          x: Math.random() * w,
-          y: h + Math.random() * 10,
-          vx: (Math.random() - 0.5) * 1.5,
-          vy: -(1.5 + Math.random() * 2.8),
-          radius: 3 + Math.random() * 7,
-          life: 0.3 + Math.random() * 0.7,
-          maxLife: 1.0
+          x: Math.random() * (this.w || 300),
+          y: anywhere ? Math.random() * (this.h || 160) : (this.h || 160) + r + Math.random() * 20,
+          r,
+          speed: 0.18 + Math.random() * 0.5,
+          wobble: Math.random() * Math.PI * 2,
+          drift: 0.4 + Math.random() * 0.9,
+          hueJitter: (Math.random() - 0.5) * 16
         };
       }
 
-      animate() {
-        if (!this.ctx || !this.canvas) return;
-        const ctx = this.ctx;
-        const w = this.canvas.width;
-        const h = this.canvas.height;
+      /** rem: remaining % of the selected window, or null when unknown. */
+      setQuota(rem) {
+        this.known = rem !== null && rem !== undefined;
+        const r = this.known ? rem : 100;
+        this.targetHue = this.known ? toneHue(r) : 215;
+        this.energy = this.known ? 0.15 + (1 - r / 100) * 0.85 : 0.1;
+        this.seed();
+        this.kick();
+      }
 
-        ctx.clearRect(0, 0, w, h);
-
-        let colorCore = 'rgba(255, 255, 255, ';
-        let colorMid = 'rgba(255, 183, 3, ';
-        let colorOuter = 'rgba(251, 133, 0, ';
-
-        if (this.quotaPct > 70) {
-          colorMid = 'rgba(0, 240, 255, ';
-          colorOuter = 'rgba(0, 119, 182, ';
-        } else if (this.quotaPct < 30) {
-          colorMid = 'rgba(255, 85, 0, ';
-          colorOuter = 'rgba(217, 4, 41, ';
+      kick() {
+        if (!this.ctx) return;
+        const shouldRun = this.visible && !document.hidden && !reduceMotion.matches;
+        if (!shouldRun) {
+          cancelAnimationFrame(this.frame);
+          this.frame = 0;
+          this.hue = this.targetHue;
+          this.draw(false);
+          return;
         }
+        if (!this.frame) this.frame = requestAnimationFrame(() => this.tick());
+      }
 
-        const bgGrad = ctx.createLinearGradient(0, h, 0, 0);
-        bgGrad.addColorStop(0, colorOuter + '0.25)');
-        bgGrad.addColorStop(0.6, colorMid + '0.08)');
-        bgGrad.addColorStop(1, 'transparent');
-        ctx.fillStyle = bgGrad;
+      tick() {
+        this.frame = 0;
+        this.hue += (this.targetHue - this.hue) * 0.06;
+        this.draw(true);
+        this.kick();
+      }
+
+      draw(moving) {
+        const { ctx, w, h } = this;
+        if (!w || !h) return;
+        ctx.clearRect(0, 0, w, h);
+        const sat = this.known ? 85 : 25;
+
+        // Tone pooled at the bottom of the card.
+        const pool = ctx.createLinearGradient(0, h, 0, h * 0.25);
+        pool.addColorStop(0, 'hsla(' + this.hue + ',' + sat + '%,50%,0.22)');
+        pool.addColorStop(1, 'hsla(' + this.hue + ',' + sat + '%,50%,0)');
+        ctx.fillStyle = pool;
         ctx.fillRect(0, 0, w, h);
 
-        ctx.font = '10px "JetBrains Mono", monospace';
-        ctx.fillStyle = colorMid + '0.6)';
-        this.jsonTokens.forEach((tk) => {
-          tk.y -= tk.vy;
-          if (tk.y < -10) {
-            tk.y = h + 10;
-            tk.x = Math.random() * w;
+        const pace = 0.6 + this.energy * 1.6;
+        for (let i = 0; i < this.bubbles.length; i++) {
+          const b = this.bubbles[i];
+          if (moving) {
+            b.y -= b.speed * pace * (0.6 + b.r / 10);
+            b.wobble += 0.03 * b.drift;
+            b.x += Math.sin(b.wobble) * 0.25 * b.drift;
+            if (b.y < -b.r * 2) this.bubbles[i] = this.spawn(false);
           }
-          ctx.fillText(tk.text, tk.x, tk.y);
-        });
-
-        ctx.globalCompositeOperation = 'screen';
-        for (let i = 0; i < this.particles.length; i++) {
-          const p = this.particles[i];
-          p.x += p.vx;
-          p.y += p.vy;
-          p.life -= 0.015;
-
-          if (p.life <= 0 || p.y < -10) {
-            this.particles[i] = this.createParticle();
-            continue;
-          }
-
-          const currentRadius = p.radius * (p.life / p.maxLife);
-          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, currentRadius);
-          grad.addColorStop(0, colorCore + (p.life * 0.9) + ')');
-          grad.addColorStop(0.4, colorMid + (p.life * 0.7) + ')');
-          grad.addColorStop(1, colorOuter + '0)');
-
-          ctx.fillStyle = grad;
+          // Fade out toward the top so the tabs stay clean.
+          const fade = Math.max(0, Math.min(1, b.y / h)) ** 0.8;
+          if (fade <= 0.02) continue;
+          const hue = this.hue + b.hueJitter;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, currentRadius, 0, Math.PI * 2);
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fillStyle = 'hsla(' + hue + ',' + sat + '%,60%,' + 0.1 * fade + ')';
           ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'hsla(' + hue + ',' + sat + '%,72%,' + 0.55 * fade + ')';
+          ctx.stroke();
+          if (b.r > 3) {
+            ctx.beginPath();
+            ctx.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.22, 0, Math.PI * 2);
+            ctx.fillStyle = 'hsla(0,0%,100%,' + 0.5 * fade + ')';
+            ctx.fill();
+          }
         }
-        ctx.globalCompositeOperation = 'source-over';
-
-        requestAnimationFrame(() => this.animate());
       }
     }
 
     let fireCanvases = {};
 
     function initCanvases() {
-      fireCanvases['openai'] = new FieryCanvas('canvas-fire-openai', 'openai');
-      fireCanvases['gemini'] = new FieryCanvas('canvas-fire-gemini', 'gemini');
-      fireCanvases['claude'] = new FieryCanvas('canvas-fire-claude', 'claude');
+      ['openai', 'gemini', 'claude'].forEach((p) => {
+        fireCanvases[p] = new BubbleField('canvas-fire-' + p);
+      });
+      initReactorTabs();
     }
+
+    // Selected window per provider, remembered across reloads of the view.
+    const savedView = (vscode.getState && vscode.getState()) || {};
+    const reactorTab = Object.assign({ openai: 'session', gemini: 'session', claude: 'session' }, savedView.reactorTab || {});
+    function saveView() {
+      try { vscode.setState && vscode.setState({ ...((vscode.getState && vscode.getState()) || {}), reactorTab }); } catch {}
+    }
+
+    function selectReactorTab(provider, win, focus) {
+      reactorTab[provider] = win;
+      saveView();
+      synth.playVenomClick();
+      renderProviderColumn(provider);
+      if (focus) document.getElementById('tab-' + win + '-' + provider)?.focus();
+    }
+
+    function initReactorTabs() {
+      document.querySelectorAll('.reactor-tab').forEach((tab) => {
+        tab.addEventListener('click', () => selectReactorTab(tab.dataset.provider, tab.dataset.window, false));
+        tab.addEventListener('keydown', (e) => {
+          const order = ['session', 'weekly'];
+          const i = order.indexOf(tab.dataset.window);
+          let next = null;
+          if (e.key === 'ArrowRight') next = order[(i + 1) % 2];
+          else if (e.key === 'ArrowLeft') next = order[(i + 1) % 2];
+          else if (e.key === 'Home') next = order[0];
+          else if (e.key === 'End') next = order[1];
+          if (next) {
+            e.preventDefault();
+            selectReactorTab(tab.dataset.provider, next, true);
+          }
+        });
+      });
+    }
+
+    function timeAgo(ms) {
+      if (!ms) return '';
+      const mins = Math.round((Date.now() - ms) / 60000);
+      if (mins < 2) return 'just now';
+      if (mins < 60) return mins + 'm ago';
+      const hours = Math.round(mins / 60);
+      if (hours < 48) return hours + 'h ago';
+      return Math.round(hours / 24) + 'd ago';
+    }
+
+    function renderSkills(provider) {
+      const list = document.getElementById('skills-list-' + provider);
+      const statusEl = document.getElementById('skills-status-' + provider);
+      if (!list) return;
+      const rep = (state.skills || {})[provider];
+      const sessions = rep ? rep.sessions : [];
+      const working = sessions.filter((s) => s.busy).length;
+
+      if (statusEl) {
+        const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+        statusEl.dataset.live = String(working > 0);
+        statusEl.innerHTML = !rep
+          ? 'Checking…'
+          : working > 0
+          ? '<span class="live-dot" aria-hidden="true"></span>' + plural(working, 'session') + ' working'
+          : rep.openSessions > 0
+          ? plural(rep.openSessions, 'session') + ' open'
+          : 'No open sessions';
+      }
+
+      if (!rep) { list.innerHTML = ''; return; }
+      if (sessions.length === 0) {
+        const detail = rep.note
+          ? rep.note
+          : rep.lastUsed
+          ? 'Last used: ' + rep.lastUsed.name + ' · ' + timeAgo(rep.lastUsed.at)
+          : 'Skills appear here the moment the agent loads one.';
+        list.innerHTML = '<li class="skills-empty">No skills active right now<small>' + esc(detail) + '</small></li>';
+        return;
+      }
+
+      list.innerHTML = sessions
+        .map((s) => {
+          const rows = s.skills
+            .map((k) => {
+              const origin = k.origin && k.origin !== 'user' ? '<span class="skill-origin">' + esc(k.origin) + '</span>' : '';
+              const status = k.inUse
+                ? '<span class="skill-status in-use">In use</span>'
+                : '<span class="skill-status">Loaded ' + esc(timeAgo(k.loadedAt)) + '</span>';
+              return '<li class="skill-row' + (k.inUse ? ' in-use' : '') + '">' +
+                '<span class="skill-name" title="' + esc(k.name) + '"><span>' + esc(k.name) + '</span>' + origin + '</span>' +
+                status + '</li>';
+            })
+            .join('');
+          return '<li class="skill-session">' +
+            '<div class="skill-session-head"><span class="skill-session-name" title="' + esc(s.label) + '">' + esc(s.label) + '</span>' +
+            '<span class="skill-session-state' + (s.busy ? ' busy' : '') + '">' + (s.busy ? 'Working' : 'Idle') + '</span></div>' +
+            '<ul class="skill-rows">' + rows + '</ul></li>';
+        })
+        .join('');
+    }
+
+    // Keep "Loaded 3m ago" honest between updates.
+    setInterval(() => ['openai', 'gemini', 'claude'].forEach(renderSkills), 30000);
 
     function renderApp() {
       const btnRestartHost = document.getElementById('btn-restart-host');
@@ -2550,69 +2546,88 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
     function renderProviderColumn(provider) {
       const active = state.profiles.find((p) => p.provider === provider && p.isActive);
       const allProfiles = state.profiles.filter((p) => p.provider === provider);
+      const $ = (id) => document.getElementById(id + '-' + provider);
 
-      const hourlyPctEl = document.getElementById(\`hourly-pct-\${provider}\`);
-      const hourlyUsedEl = document.getElementById(\`hourly-used-\${provider}\`);
-      const hourlyBarEl = document.getElementById(\`hourly-bar-\${provider}\`);
-      const hourlyResetEl = document.getElementById(\`hourly-reset-\${provider}\`);
-
-      const weeklyPctEl = document.getElementById(\`weekly-pct-\${provider}\`);
-      const weeklyUsedEl = document.getElementById(\`weekly-used-\${provider}\`);
-      const weeklyBarEl = document.getElementById(\`weekly-bar-\${provider}\`);
-      const weeklyResetEl = document.getElementById(\`weekly-reset-\${provider}\`);
-
-      const planBadgeEl = document.getElementById(\`plan-badge-\${provider}\`);
-      const extraInfoEl = document.getElementById(\`extra-info-\${provider}\`);
-      const emailEl = document.getElementById(\`email-\${provider}\`);
-      const tierEl = document.getElementById(\`tier-\${provider}\`);
-
-      const badgeTextEl = document.getElementById(\`badge-text-\${provider}\`);
-      const beaconEl = document.getElementById(\`beacon-\${provider}\`);
-      const sourceEl = document.getElementById(\`source-\${provider}\`);
-
-      const paintMeter = (pctEl, usedEl, barEl, resetEl, metric) => {
-        const known = metric && metric.available !== false;
-        if (!known) {
-          if (pctEl) { pctEl.textContent = '—'; pctEl.className = 'meter-huge-pct unknown'; }
-          if (usedEl) usedEl.textContent = 'no data';
-          if (barEl) { barEl.style.width = '0%'; barEl.className = 'meter-bar-fill'; }
-          if (resetEl) resetEl.textContent = 'Not available';
-          return null;
-        }
-        const rem = metric.remainingPercent;
-        if (pctEl) {
-          pctEl.textContent = \`\${rem}%\`;
-          pctEl.className = 'meter-huge-pct ' + (rem >= 60 ? 'calm' : rem >= 25 ? 'warm' : 'critical');
-        }
-        if (usedEl) usedEl.textContent = \`\${metric.usedPercent}% used\`;
-        if (barEl) {
-          barEl.style.width = \`\${Math.min(100, Math.max(0, rem))}%\`;
-          barEl.className = 'meter-bar-fill ' + (rem >= 60 ? '' : rem >= 25 ? 'warm' : 'critical');
-        }
-        if (resetEl) resetEl.textContent = metric.resetLabel || 'Live';
-        return rem;
+      const reactor = $('reactor');
+      const live = Boolean(active && active.quota && active.quota.source === 'live');
+      const metricFor = (win) => {
+        if (!live) return null;
+        const m = win === 'session' ? active.quota.sessionLimit : active.quota.weeklyLimit;
+        return m && m.available !== false ? m : null;
       };
+      const win = reactorTab[provider] || 'session';
+
+      // Tabs: each shows its own remaining %, tinted by its own level.
+      ['session', 'weekly'].forEach((w) => {
+        const tab = document.getElementById('tab-' + w + '-' + provider);
+        const pct = document.getElementById('tabpct-' + w + '-' + provider);
+        const m = metricFor(w);
+        if (tab) {
+          const selected = w === win;
+          tab.setAttribute('aria-selected', String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+        }
+        if (pct) {
+          pct.textContent = m ? m.remainingPercent + '%' : '—';
+          pct.style.setProperty('--tab-tone', m ? 'hsl(' + toneHue(m.remainingPercent) + ' 80% 66%)' : 'var(--text-muted)');
+        }
+      });
+      $('panel')?.setAttribute('aria-labelledby', 'tab-' + win + '-' + provider);
+
+      const m = metricFor(win);
+      const pctEl = $('readout-pct');
+      const stateEl = $('readout-state');
+      const usedEl = $('readout-used');
+      const barEl = $('readout-bar');
+      const resetEl = $('readout-reset');
+      const freshEl = $('readout-fresh');
+      const windowName = win === 'session' ? '5-hour' : 'weekly';
+
+      if (m) {
+        const rem = m.remainingPercent;
+        reactor?.style.setProperty('--tone-h', toneHue(rem).toFixed(1));
+        reactor?.setAttribute('data-state', 'known');
+        if (pctEl) pctEl.innerHTML = rem + '<small>%</small>';
+        if (stateEl) stateEl.textContent = toneLabel(rem);
+        if (usedEl) usedEl.textContent = m.usedPercent + '% of ' + windowName + ' limit used';
+        if (barEl) barEl.style.setProperty('--fill', String(Math.max(0, Math.min(100, rem)) / 100));
+        if (resetEl) resetEl.textContent = m.resetLabel || 'Live';
+      } else {
+        reactor?.style.setProperty('--tone-h', '215');
+        reactor?.setAttribute('data-state', 'unknown');
+        if (pctEl) pctEl.textContent = '—';
+        if (stateEl) stateEl.textContent = active ? 'No usage data' : 'Not signed in';
+        if (usedEl) usedEl.textContent = active ? 'This window is not reported yet' : '';
+        if (barEl) barEl.style.setProperty('--fill', '0');
+        if (resetEl) resetEl.textContent = 'Not available';
+      }
+      if (freshEl) {
+        const q = active && active.quota;
+        freshEl.textContent = live && q.updatedAt ? (q.stale ? 'Last known · ' : 'Updated ') + timeAgo(q.updatedAt) : '';
+        freshEl.classList.toggle('stale', Boolean(live && q.stale));
+        freshEl.title = live && q.stale ? 'Could not refresh; showing the most recent reading' : '';
+      }
+      if (fireCanvases[provider]) fireCanvases[provider].setQuota(m ? m.remainingPercent : null);
+
+      const planBadgeEl = $('plan-badge');
+      const extraInfoEl = $('extra-info');
+      const emailEl = $('email');
+      const tierEl = $('tier');
+      const badgeTextEl = $('badge-text');
+      const beaconEl = $('beacon');
+      const sourceEl = $('source');
 
       if (active && active.quota) {
-        const live = active.quota.source === 'live';
-        const sRem = paintMeter(hourlyPctEl, hourlyUsedEl, hourlyBarEl, hourlyResetEl, live ? active.quota.sessionLimit : null);
-        const wRem = paintMeter(weeklyPctEl, weeklyUsedEl, weeklyBarEl, weeklyResetEl, live ? active.quota.weeklyLimit : null);
-
         if (planBadgeEl) planBadgeEl.textContent = active.quota.planName || active.tier || '—';
-        if (extraInfoEl) extraInfoEl.textContent = active.quota.extraUsageInfo || '';
+        // Freshness already shows inside the quota card; keep this strip for extra detail.
+        const extra = active.quota.extraUsageInfo || '';
+        if (extraInfoEl) extraInfoEl.textContent = live && /^Updated /.test(extra) ? active.email : extra;
         if (emailEl) { emailEl.textContent = active.email; emailEl.title = active.email; }
         if (tierEl) tierEl.textContent = active.quota.planName || active.tier || '—';
-        if (sourceEl) sourceEl.textContent = live ? 'Live' : 'Not available';
+        if (sourceEl) sourceEl.textContent = live ? (active.quota.stale ? 'Last known' : 'Live') : 'Not available';
         if (badgeTextEl) badgeTextEl.textContent = 'SIGNED IN';
         if (beaconEl) beaconEl.className = 'status-beacon';
-
-        if (fireCanvases[provider]) {
-          const known = [sRem, wRem].filter((v) => v !== null);
-          fireCanvases[provider].setQuota(known.length ? Math.min(...known) : 100);
-        }
       } else {
-        paintMeter(hourlyPctEl, hourlyUsedEl, hourlyBarEl, hourlyResetEl, null);
-        paintMeter(weeklyPctEl, weeklyUsedEl, weeklyBarEl, weeklyResetEl, null);
         if (planBadgeEl) planBadgeEl.textContent = 'NO ACCOUNT';
         if (extraInfoEl) extraInfoEl.textContent = 'Not signed in';
         if (emailEl) emailEl.textContent = '—';
@@ -2620,10 +2635,22 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         if (sourceEl) sourceEl.textContent = '—';
         if (badgeTextEl) badgeTextEl.textContent = 'SIGNED OUT';
         if (beaconEl) beaconEl.className = 'status-beacon warning';
-        if (fireCanvases[provider]) {
-          fireCanvases[provider].setQuota(0);
+      }
+
+      if (provider === 'claude') {
+        const callout = document.getElementById('live-usage-callout');
+        if (callout) callout.hidden = !active || Boolean(state.claudeLiveUsage);
+        const btn = document.getElementById('btn-enable-claude-live');
+        if (btn && !btn.dataset.bound) {
+          btn.dataset.bound = '1';
+          btn.addEventListener('click', () => {
+            synth.playVenomClick();
+            vscode.postMessage({ type: 'enableClaudeLiveUsage' });
+          });
         }
       }
+
+      renderSkills(provider);
 
       const listContainer = document.getElementById(\`list-\${provider}\`);
       if (!listContainer) return;
@@ -2739,8 +2766,8 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
     // MANAGE PROFILES LOGIC & STATE
     const AUTH_CONFIG = {
       gemini: { color: '#4285f4', icon: 'AGY', name: 'AntiGravity' },
-      openai: { color: '#10a37f', icon: 'GPT', name: 'Codex' },
-      claude: { color: '#d97706', icon: 'CLD', name: 'Claude Code' }
+      openai: { color: '#cbd5e1', icon: 'GPT', name: 'Codex' },
+      claude: { color: '#d97757', icon: 'CLD', name: 'Claude Code' }
     };
 
     let currentManageTab = 'all';
@@ -3088,4 +3115,82 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
   </script>
 </body>
 </html>`;
+}
+
+const PROVIDER_LABEL: Record<string, string> = { openai: 'Codex', gemini: 'AntiGravity', claude: 'Claude Code' };
+
+const ICON = {
+  clock:
+    '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  calendar:
+    '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  reset:
+    '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>',
+  spark:
+    '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>'
+};
+
+/**
+ * One provider's quota card (bubbles + 5-hour/weekly tabs), plan strip, account facts
+ * and skills list. Element ids are suffixed with the provider and filled in by the script.
+ */
+function providerBody(p: string): string {
+  const name = PROVIDER_LABEL[p] ?? p;
+  const tab = (w: 'session' | 'weekly', label: string, icon: string, selected: boolean) => `
+            <button class="reactor-tab" role="tab" type="button" id="tab-${w}-${p}" data-provider="${p}" data-window="${w}"
+              aria-selected="${selected}" aria-controls="panel-${p}" tabindex="${selected ? 0 : -1}">
+              ${icon}<span class="tab-name">${label}</span><span class="tab-pct" id="tabpct-${w}-${p}">—</span>
+            </button>`;
+  return `
+        <section class="quota-reactor" id="reactor-${p}" aria-label="${name} usage limits">
+          <canvas class="reactor-canvas" id="canvas-fire-${p}" aria-hidden="true"></canvas>
+          <div class="reactor-tabs" role="tablist" aria-label="Usage window">${tab('session', '5-Hour', ICON.clock, true)}${tab('weekly', 'Weekly', ICON.calendar, false)}
+          </div>
+          <div class="reactor-readout" role="tabpanel" id="panel-${p}" aria-labelledby="tab-session-${p}">
+            <div class="readout-main">
+              <span class="readout-pct" id="readout-pct-${p}">—</span>
+              <span class="readout-caption">
+                <span class="readout-state" id="readout-state-${p}">No data</span>
+                <span class="readout-used" id="readout-used-${p}"></span>
+              </span>
+            </div>
+            <div class="readout-bar" aria-hidden="true"><span id="readout-bar-${p}"></span></div>
+            <div class="readout-foot">
+              <span class="readout-reset">${ICON.reset}<span id="readout-reset-${p}">—</span></span>
+              <span class="readout-fresh" id="readout-fresh-${p}"></span>
+            </div>
+          </div>
+        </section>
+${p === 'claude' ? `
+        <div class="live-usage-callout" id="live-usage-callout" hidden>
+          <span>Claude's usage API is rate-limited, so these numbers can lag. Read them live from Claude Code instead.</span>
+          <button type="button" class="btn-venom btn-venom-sm" id="btn-enable-claude-live">Enable live usage</button>
+        </div>` : ''}
+        <div class="quota-plan-strip">
+          <span class="plan-chip" id="plan-badge-${p}">—</span>
+          <span class="plan-detail-text" id="extra-info-${p}"></span>
+        </div>
+
+        <div class="mini-telemetry-grid">
+          <div class="mini-stat-box">
+            <div class="mini-stat-lbl">Account</div>
+            <div class="mini-stat-val mini-stat-email" id="email-${p}">—</div>
+          </div>
+          <div class="mini-stat-box">
+            <div class="mini-stat-lbl">Usage Data</div>
+            <div class="mini-stat-val" id="source-${p}">—</div>
+          </div>
+          <div class="mini-stat-box">
+            <div class="mini-stat-lbl">Tier</div>
+            <div class="mini-stat-val mini-stat-tier" id="tier-${p}">—</div>
+          </div>
+        </div>
+
+        <section class="skills-block" aria-labelledby="skills-title-${p}">
+          <div class="skills-head">
+            <h3 class="section-label" id="skills-title-${p}">${ICON.spark}Skills in use</h3>
+            <span class="skills-status" id="skills-status-${p}" role="status"></span>
+          </div>
+          <ul class="skills-list" id="skills-list-${p}" aria-live="polite"></ul>
+        </section>`;
 }

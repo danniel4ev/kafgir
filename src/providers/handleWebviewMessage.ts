@@ -88,8 +88,15 @@ export async function handleWebviewMessage(
     }
 
     case 'refreshQuotas':
-      await quotaTracker.refreshAll();
+      await Promise.all([
+        quotaTracker.refreshAll(),
+        vscode.commands.executeCommand('kafgir.refreshSkills').then(undefined, () => undefined)
+      ]);
       sendTelemetry();
+      break;
+
+    case 'enableClaudeLiveUsage':
+      await vscode.commands.executeCommand('kafgir.enableClaudeLiveUsage');
       break;
 
     case 'restartExtensionHost':

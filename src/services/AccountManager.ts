@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as vscode from 'vscode';
+import * as claudeStatusLine from './auth/claudeStatusLine';
 import {
   AccountProfile,
   AIProvider,
@@ -189,6 +190,11 @@ export class AccountManager implements vscode.Disposable {
         console.error('[Kafgir] Failed to save state:', err);
       }
     }
+    this.notifyUpdate();
+  }
+
+  /** Re-sends state to the views (e.g. after a setting outside profiles.json changed). */
+  public refreshViews(): void {
     this.notifyUpdate();
   }
 
@@ -836,6 +842,15 @@ export class AccountManager implements vscode.Disposable {
     }
   }
 
+  private skillReports: TelemetryState['skills'] = {};
+
+  /** Live skill activity lives only in memory; it's re-read from the tools' own session logs. */
+  public setSkillReports(reports: TelemetryState['skills']): void {
+    const changed = JSON.stringify(reports) !== JSON.stringify(this.skillReports);
+    this.skillReports = reports;
+    if (changed) this.notifyUpdate();
+  }
+
   public getTelemetryState(): TelemetryState {
     const config = vscode.workspace.getConfiguration('kafgir');
     let pendingLogin: PendingLoginInfo | undefined;
@@ -855,7 +870,9 @@ export class AccountManager implements vscode.Disposable {
       fieryIntensity: config.get<'adaptive' | 'hyper' | 'calm' | 'minimal'>('fieryIntensity', 'adaptive'),
       autoSwapCli: true,
       isDevelopment: this.context?.extensionMode === vscode.ExtensionMode.Development,
-      pendingLogin
+      pendingLogin,
+      skills: this.skillReports,
+      claudeLiveUsage: claudeStatusLine.isInstalled()
     };
   }
 
