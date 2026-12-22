@@ -8,6 +8,11 @@ import { CompanionController } from './services/CompanionController';
 import { Claims } from './services/Claims';
 import { QuotaAlerts } from './services/QuotaAlerts';
 import { TurnNotifier } from './services/TurnNotifier';
+import { CompanionProgress } from './services/CompanionProgress';
+import { handOff } from './handoffCommand';
+import { duration, TOOL_NAME } from './shared/forecast';
+import { LASTS_CAP_MS, rankAccounts } from './shared/planner';
+import { AIProvider } from './types';
 import * as claudeStatusLine from './services/auth/claudeStatusLine';
 import { StatusBarManager } from './services/StatusBarManager';
 import { KafgirViewProvider } from './providers/KafgirViewProvider';
@@ -126,7 +131,11 @@ export async function activate(context: vscode.ExtensionContext) {
   const claims = new Claims(path.join(accountManager.getDataDir(), 'claims'));
   claims.prune(14 * 24 * 3_600_000);
   const quotaAlerts = new QuotaAlerts(claims, switchTo);
-  const turnNotifier = new TurnNotifier(claims);
+  const progress = new CompanionProgress(path.join(accountManager.getDataDir(), 'companions.json'), claims);
+  const companionController = new CompanionController(progress);
+  const turnNotifier = new TurnNotifier(claims, (e) => {
+    companionController.notifyTurn(e).catch((err) => console.error('[Kafgir] Could not save companion progress:', err));
+  });
   context.subscriptions.push(
     turnNotifier,
     accountManager.onDidUpdate((state) => {
@@ -145,7 +154,6 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(statusBarManager);
 
   // Initialize animated coding companions (webviews + dedicated status bar item)
-  const companionController = new CompanionController();
   accountManager.setCompanionProvider(() => companionController.getState());
   context.subscriptions.push(companionController);
 
@@ -174,6 +182,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('kafgir.cycleCompanion', () => companionController.cycleCompanion()),
     vscode.commands.registerCommand('kafgir.pickCompanion', () => companionController.pickCompanion()),
+    vscode.commands.registerCommand('kafgir.pickOutfit', () => companionController.pickOutfit()),
     vscode.commands.registerCommand('kafgir.companionInteract', () => companionController.notifyInteract()),
     vscode.commands.registerCommand('kafgir.openStage', async () => {
       await vscode.commands.executeCommand('workbench.view.extension.kafgir-stage-panel');
@@ -184,6 +193,39 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('kafgir.openDashboard', () => {
       KafgirPanel.createOrShow(context.extensionUri, accountManager, quotaTracker, version);
+    })
+  );
+
+  // Planner, recap and handoff
+  const openDashboardAt = (type: 'openPlan' | 'openRecap') =>
+    KafgirPanel.createOrShow(context.extensionUri, accountManager, quotaTracker, version).postMessage({ type });
+  context.subscriptions.push(
+    vscode.commands.registerCommand('kafgir.openPlan', () => openDashboardAt('openPlan')),
+    vscode.commands.registerCommand('kafgir.weeklyRecap', () => openDashboardAt('openRecap')),
+    vscode.commands.registerCommand('kafgir.handoff', (from?: AIProvider) =>
+      handOff(path.join(accountManager.getDataDir(), 'handoffs'), from)
+    ),
+    vscode.commands.registerCommand('kafgir.recommendAccount', async () => {
+      const ranked = rankAccounts(accountManager.getProfiles());
+      if (!ranked.length) {
+        vscode.window.showInformationMessage('Kafgir: No usage numbers yet. Sign in to a tool and sync quotas first.');
+        return;
+      }
+      const pick = await vscode.window.showQuickPick(
+        [
+          ...ranked.map(({ profile, left, lastsMs }, i) => ({
+            label: `${i === 0 ? '$(star-full) ' : ''}${TOOL_NAME[profile.provider]}: ${profile.name}`,
+            description: `${left}% left${profile.isActive ? ', signed in now' : ''}`,
+            detail: left <= 0 ? 'Used up for now' : `Good for about ${lastsMs >= LASTS_CAP_MS ? '5 hours or more' : duration(lastsMs)}`,
+            profile
+          })),
+          { label: '$(calendar) See when limits reset', profile: undefined }
+        ],
+        { title: 'Which account should I use?', placeHolder: 'Best first, judged by what is left, your pace and the next resets' }
+      );
+      if (!pick) return;
+      if (!pick.profile) openDashboardAt('openPlan');
+      else if (!pick.profile.isActive) await switchTo(pick.profile.id);
     })
   );
 

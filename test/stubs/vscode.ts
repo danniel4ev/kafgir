@@ -37,3 +37,4 @@ export class MarkdownString {
 }
 export const ProgressLocation = { Notification: 15 };
 export const ExtensionMode = { Production: 1, Development: 2, Test: 3 };
+export const Uri = { file: (fsPath: string) => ({ fsPath }) };

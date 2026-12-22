@@ -71,9 +71,13 @@ export function describeTurn(e: TurnEvent): { title: string; body: string } {
 
 /** Tells you when an agent finishes a long turn or needs you, by default only while you're in another app. */
 export class TurnNotifier implements vscode.Disposable {
-  private watcher = new TurnWatcher((e) => void this.handle(e));
+  private watcher = new TurnWatcher((e) => {
+    this.onEvent?.(e);
+    void this.handle(e);
+  });
 
-  constructor(private claims: Claims) {}
+  /** `onEvent` hears every event, whatever the notification settings. */
+  constructor(private claims: Claims, private onEvent?: (e: TurnEvent) => void) {}
 
   public observe(state: TelemetryState): void {
     this.watcher.observe(state.skills);

@@ -58,7 +58,21 @@
 ### 7. 🐾 Coding Companions
 - Pixel-art companions walk along the quota cards and across the **Kafgir Stage** in the bottom panel, and react when agents work. Choose one, or turn them off, with `Kafgir: Pick Coding Companion`.
 
-### 8. ➕ Adding Accounts
+- **They grow.** Every turn an agent finishes earns XP, with a bonus for the day's first one. Levels and day streaks unlock hats: `Kafgir: Pick Companion Outfit`. When a tool's quota is nearly gone, its companions look worn out.
+- **Mission control.** On the Stage, each agent session that is working is a character with its project's name. It raises a hand when it needs you (Claude Code only) and says when it's done. Click it to go to that project.
+
+### 8. 🧭 Plan
+- **Plan** shows which account will last longest for a big task, judged by what's left, your recent pace and the next resets. A timeline shows when each account has room over the next 6 hours or 7 days.
+- `Kafgir: Which Account Should I Use?` gives the same answer as a quick list. Where there's no recent pace to go by, estimates assume that a full 5-hour limit lasts 5 hours of work.
+
+### 9. 🤝 Handoff
+- When a tool runs out mid-task, `Kafgir: Hand Off a Task to Another Tool` writes up a recent session: what you asked, where it stopped, the files it edited, and uncommitted changes. The notes are copied, ready to paste into another tool.
+- They're put together on your computer from the session log and git, without any AI model, and saved in `~/.kafgir/handoffs`. Things that look like passwords or keys are removed, but look the notes over before you share them.
+
+### 10. 🗓️ Weekly Recap
+- `Kafgir: Your Week with AI` draws a card of your last 7 days: tokens written, busiest day, top project and go-to skill. Save it as an image; the project name can be hidden. AntiGravity isn't counted, because it keeps no readable token counts.
+
+### 11. ➕ Adding Accounts
 1. Open **Manage Profiles** and choose **New Profile**, or run `Kafgir: Add New Account Profile`.
 2. Pick the tool and, if you like, a nickname.
 3. Sign in inside the tool itself. Kafgir notices and saves the login.
@@ -78,6 +92,8 @@ Already signed in somewhere? **Scan Accounts** saves the accounts your tools are
 2. Click the **Kafgir** flame icon on the Activity Bar, or run `Cmd+Shift+P` and choose:
    - `Kafgir: Open Full Command Center`
    - `Kafgir: 1-Click Switch Account Profile`
+   - `Kafgir: Which Account Should I Use?`
+   - `Kafgir: Hand Off a Task to Another Tool`
    - `Kafgir: Auto-Detect System Accounts`
    - `Kafgir: Quick Switch Global Preset`
 

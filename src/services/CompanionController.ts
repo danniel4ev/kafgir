@@ -7,6 +7,7 @@ import {
   CompanionMood,
   CompanionSettings,
   CompanionState,
+  Growth,
   TelemetryState
 } from '../types';
 import {
@@ -16,6 +17,9 @@ import {
   nextCompanionId,
   pickCharacterForContext
 } from '../webview/companions';
+import { currentStreak, isUnlocked, levelOf, OUTFITS, unlockText, wornOutfit } from '../shared/progress';
+import { CompanionProgress } from './CompanionProgress';
+import { TurnEvent } from './TurnNotifier';
 
 export const SLEEPY_IDLE_MS = 2 * 60_000;
 export const FROZEN_IDLE_MS = 10 * 60_000;
@@ -138,7 +142,7 @@ export class CompanionController implements vscode.Disposable {
   private healthTimer?: NodeJS.Timeout;
   private disposed = false;
 
-  constructor() {
+  constructor(private progress?: CompanionProgress) {
     this.settings = readCompanionSettings();
     this.activeCharacter = pickCharacterForContext(this.settings.character, this.rotationIndex, []);
 
@@ -202,6 +206,45 @@ export class CompanionController implements vscode.Disposable {
     this.renderStatusBar();
     this.emit(true);
     this.onDidEventEmitter.fire({ kind: 'celebrate' });
+  }
+
+  /** An agent finished a turn: companions earn XP, and say so when it unlocks something. */
+  public async notifyTurn(e: TurnEvent): Promise<void> {
+    const reached = await this.progress?.finished(e);
+    this.emit(false);
+    if (!reached) return;
+    this.celebrateUntil = Date.now() + CELEBRATE_DURATION_MS;
+    this.emit(true);
+    this.onDidEventEmitter.fire({ kind: 'levelUp', text: reached });
+  }
+
+  public async pickOutfit(): Promise<void> {
+    const growth = this.progress?.get();
+    if (!growth) return;
+    const { level, into, needed } = levelOf(growth.xp);
+    const mark = (id: Growth['outfit']) => (growth.outfit === id ? '$(check) ' : '');
+    const items: (vscode.QuickPickItem & { outfit?: Growth['outfit'] })[] = [
+      { label: `${mark('auto')}Latest unlocked`, description: 'Changes as your companions grow', outfit: 'auto' },
+      { label: `${mark('none')}Nothing`, outfit: 'none' },
+      { label: 'Outfits', kind: vscode.QuickPickItemKind.Separator },
+      ...OUTFITS.map((o) =>
+        isUnlocked(o, growth)
+          ? { label: `${mark(o.id)}${o.name}`, description: wornOutfit(growth) === o.id ? 'Wearing it now' : undefined, outfit: o.id }
+          : { label: `$(lock) ${o.name}`, description: `Unlocks at: ${unlockText(o)}` }
+      )
+    ];
+    const pick = await vscode.window.showQuickPick(items, {
+      title: `Companion outfits: level ${level}, ${into} of ${needed} XP, ${currentStreak(growth)}-day streak`,
+      placeHolder: 'Companions earn XP each time an agent finishes a turn'
+    });
+    if (!pick) return;
+    if (!pick.outfit) {
+      void vscode.window.showInformationMessage(`Kafgir: Still locked. ${pick.description}.`);
+      return;
+    }
+    await this.progress!.wear(pick.outfit);
+    this.emit(true);
+    this.onDidEventEmitter.fire({ kind: 'cycle' });
   }
 
   public notifyInteract(): void {
@@ -328,7 +371,8 @@ export class CompanionController implements vscode.Disposable {
       quotaAlert: this.quotaAlert,
       lastSwitchAt: this.lastSwitchAt,
       lastSwitchProvider: this.lastSwitchProvider,
-      statusText
+      statusText,
+      growth: this.progress?.get()
     };
   }
 

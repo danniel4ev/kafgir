@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
 import { AccountManager } from '../services/AccountManager';
 import { QuotaTracker } from '../services/QuotaTracker';
+import { openProject } from '../services/agentPanels';
 import { UsageLedger } from '../services/UsageLedger';
+import { saveRecap } from './saveRecap';
 import { AIProvider, ExtensionMessage, WebviewMessage } from '../types';
 
 const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];
@@ -114,6 +116,24 @@ export async function handleWebviewMessage(
 
     case 'loadUsage':
       post({ type: 'usageReport', payload: await usageLedger.report() });
+      break;
+
+    case 'openProject':
+      if (isProvider(msg.payload?.provider)) {
+        await openProject(accountManager.getTelemetryState(), msg.payload.provider, String(msg.payload.id));
+      }
+      break;
+
+    case 'handoff':
+      await vscode.commands.executeCommand('kafgir.handoff', isProvider(msg.payload?.provider) ? msg.payload.provider : undefined);
+      break;
+
+    case 'saveRecap':
+      await saveRecap(msg.payload?.png);
+      break;
+
+    case 'pickOutfit':
+      await vscode.commands.executeCommand('kafgir.pickOutfit');
       break;
 
     case 'toggleSound':

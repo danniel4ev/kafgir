@@ -59,6 +59,13 @@ export function getWebviewContent(stateJson: string, page: DashboardPage): strin
           Sync Quotas
         </button>
 
+        <button id="btn-open-plan" class="btn-venom btn-venom-sm" title="Which account to use, and when limits reset">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h9M9 12h11M6 17h8"></path>
+          </svg>
+          Plan
+        </button>
+
         <button id="btn-open-usage" class="btn-venom btn-venom-sm" title="Tokens used per day and project">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
             <path d="M5 20v-6M12 20V4M19 20v-9"></path>
@@ -329,9 +336,47 @@ export function getWebviewContent(stateJson: string, page: DashboardPage): strin
           <div class="modal-title" id="usage-title">Usage</div>
           <div class="modal-subtitle">Last 14 days on this computer, all accounts</div>
         </div>
-        <button class="modal-close-btn" id="btn-close-usage" aria-label="Close usage">&times;</button>
+        <button class="modal-close-btn" data-close-modal aria-label="Close usage">&times;</button>
       </div>
       <div class="usage-body" id="usage-body" aria-live="polite"></div>
+      <button type="button" class="btn-action-ghost" id="btn-open-recap">Make a recap card of your week</button>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="plan-modal">
+    <div class="modal-card manage-modal-card usage-modal-card" role="dialog" aria-modal="true" aria-labelledby="plan-title">
+      <div class="modal-header">
+        <div style="min-width: 0;">
+          <div class="modal-title" id="plan-title">Plan</div>
+          <div class="modal-subtitle">Which account to use, and when there’s more room</div>
+        </div>
+        <button class="modal-close-btn" data-close-modal aria-label="Close plan">&times;</button>
+      </div>
+      <div class="usage-body" id="plan-body"></div>
+      <div class="plan-foot">
+        <button type="button" class="btn-action-ghost" id="btn-handoff">Hand off a task…</button>
+        <span>Writes up a session so another tool can continue it.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="recap-modal">
+    <div class="modal-card manage-modal-card usage-modal-card recap-modal-card" role="dialog" aria-modal="true" aria-labelledby="recap-title">
+      <div class="modal-header">
+        <div style="min-width: 0;">
+          <div class="modal-title" id="recap-title">Your week with AI</div>
+          <div class="modal-subtitle">An image to keep or share. Nothing is uploaded.</div>
+        </div>
+        <button class="modal-close-btn" data-close-modal aria-label="Close recap">&times;</button>
+      </div>
+      <div class="usage-body">
+        <p class="usage-note" id="recap-note">Reading your session logs…</p>
+        <canvas id="recap-canvas" width="1080" height="1350" role="img" hidden></canvas>
+      </div>
+      <div class="plan-foot" id="recap-actions" hidden>
+        <button type="button" class="btn-venom btn-venom-sm" id="btn-save-recap">Save Image</button>
+        <label><input type="checkbox" id="recap-hide-project"> Hide the project name</label>
+      </div>
     </div>
   </div>
 

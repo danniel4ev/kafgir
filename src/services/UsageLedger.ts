@@ -1,10 +1,13 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { localDate } from '../shared/progress';
 import { TokenCount, UsageReport } from '../types';
+import { LogState, newLog, parseCodexLine } from './SkillTracker';
 
 const DAY_MS = 86_400_000;
 export const USAGE_DAYS = 14;
+const WEEK_DAYS = 7;
 
 type Tool = 'openai' | 'claude';
 interface Entry extends TokenCount {
@@ -19,7 +22,11 @@ interface FileState {
   total?: number;
   /** Codex: this log has a record per response, which is exact; running totals are ignored then. */
   exact?: boolean;
+  /** Codex: skill reads, and the turn they belong to. */
+  skills?: LogState;
+  turn?: string;
 }
+type SkillUses = Map<string, { name: string; at: number }>;
 
 /**
  * Tokens per day and project, from what Claude Code and Codex log for every response. Files are
@@ -29,6 +36,7 @@ interface FileState {
 export class UsageLedger {
   private files = new Map<string, FileState>();
   private entries = new Map<string, Entry>();
+  private skills: SkillUses = new Map();
   private running?: Promise<UsageReport>;
 
   public report(): Promise<UsageReport> {
@@ -44,13 +52,20 @@ export class UsageLedger {
 
     const claude = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
     const codex = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
-    for (const f of await logsSince(claude, since)) await this.read(f, claudeLine);
-    for (const f of await logsSince(codex, since)) await this.read(f, codexLine);
+    for (const f of await logsSince(claude, since)) await this.read(f, claudeLine, claudeSkill);
+    for (const f of await logsSince(codex, since)) await this.read(f, codexLine, codexSkill);
     for (const [id, e] of this.entries) if (e.at < since - DAY_MS) this.entries.delete(id);
-    return summarize([...this.entries.values()].filter((e) => e.at >= since), start);
+    const week = new Date(start.getFullYear(), start.getMonth(), start.getDate() + USAGE_DAYS - WEEK_DAYS).getTime();
+    for (const [id, s] of this.skills) if (s.at < week) this.skills.delete(id);
+    const recent = [...this.entries.values()].filter((e) => e.at >= since);
+    return {
+      days: byDay(recent, start),
+      projects: byProject(recent),
+      week: { projects: byProject(recent.filter((e) => e.at >= week)), skills: countSkills(this.skills) }
+    };
   }
 
-  private async read(file: string, parse: typeof claudeLine): Promise<void> {
+  private async read(file: string, parse: typeof claudeLine, noteSkill: typeof claudeSkill): Promise<void> {
     let state = this.files.get(file);
     const size = (await fs.promises.stat(file).catch(() => undefined))?.size ?? 0;
     if (!state || size < state.offset) this.files.set(file, (state = { offset: 0 }));
@@ -63,6 +78,7 @@ export class UsageLedger {
         rest = buf.subarray(end);
         if (!end) continue;
         for (const line of buf.toString('utf8', 0, end).split('\n')) {
+          if (line) noteSkill(line, state, this.skills);
           const hit = line && parse(line, state, file);
           if (!hit) continue;
           if (hit.exact && !state.exact) {
@@ -132,33 +148,62 @@ function codexLine(line: string, s: FileState, file: string): Hit | undefined {
   return { id: `codex:${file}:${total}`, entry: count(e, last) };
 }
 
-function summarize(entries: Entry[], start: Date): UsageReport {
-  const zero = (): Record<Tool, TokenCount> => ({ openai: { written: 0, read: 0 }, claude: { written: 0, read: 0 } });
+/** Claude Code logs a skill's instructions as a message each time one is loaded. */
+function claudeSkill(line: string, _s: FileState, out: SkillUses): void {
+  if (!line.includes('Base directory for this skill:')) return;
+  const e = parse(line);
+  const content = e?.type === 'user' ? e.message?.content : undefined;
+  const text = typeof content === 'string' ? content : content?.find?.((c: any) => c?.type === 'text')?.text;
+  const dir = /^Base directory for this skill:\s*(.+)/.exec(text ?? '')?.[1];
+  if (dir && e.uuid) out.set(e.uuid, { name: dir.trim().split(/[\\/]/).pop()!, at: Date.parse(e.timestamp) });
+}
+
+/** Codex reads a skill's file, often in several pieces: once per turn is one use. */
+function codexSkill(line: string, s: FileState, out: SkillUses): void {
+  if (line.includes('"task_started"')) s.turn = parse(line)?.payload?.turn_id ?? s.turn;
+  if (!line.includes('SKILL.md')) return;
+  const log = (s.skills ??= newLog());
+  log.loads.clear();
+  parseCodexLine(line, log);
+  for (const l of log.loads.values()) out.set(`${s.turn}:${l.name}`, { name: l.name, at: l.at });
+}
+
+function countSkills(uses: SkillUses): UsageReport['week']['skills'] {
+  const count = new Map<string, number>();
+  for (const { name } of uses.values()) count.set(name, (count.get(name) ?? 0) + 1);
+  return [...count].map(([name, uses]) => ({ name, uses })).sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name));
+}
+
+const zero = (): Record<Tool, TokenCount> => ({ openai: { written: 0, read: 0 }, claude: { written: 0, read: 0 } });
+function add(to: Record<Tool, TokenCount>, e: Entry): void {
+  to[e.tool].written += e.written;
+  to[e.tool].read += e.read;
+}
+
+function byDay(entries: Entry[], start: Date): UsageReport['days'] {
   const days = new Map<string, Record<Tool, TokenCount>>();
   for (let i = 0; i < USAGE_DAYS; i++) {
     days.set(localDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)), zero());
   }
-  const projects = new Map<string, Record<Tool, TokenCount>>();
   for (const e of entries) {
     const day = days.get(localDate(new Date(e.at)));
-    if (!day) continue;
-    if (!projects.has(e.project)) projects.set(e.project, zero());
-    for (const t of [day[e.tool], projects.get(e.project)![e.tool]]) {
-      t.written += e.written;
-      t.read += e.read;
-    }
+    if (day) add(day, e);
   }
-  return {
-    days: [...days].map(([date, t]) => ({ date, ...t })),
-    projects: [...projects]
-      .map(([dir, t]) => ({ name: path.basename(dir) || 'Unknown folder', ...t }))
-      .sort((a, b) => b.openai.written + b.claude.written - a.openai.written - a.claude.written)
-  };
+  return [...days].map(([date, t]) => ({ date, ...t }));
+}
+
+function byProject(entries: Entry[]): UsageReport['projects'] {
+  const projects = new Map<string, Record<Tool, TokenCount>>();
+  for (const e of entries) {
+    if (!projects.has(e.project)) projects.set(e.project, zero());
+    add(projects.get(e.project)!, e);
+  }
+  return [...projects]
+    .map(([dir, t]) => ({ name: path.basename(dir) || 'Unknown folder', ...t }))
+    .sort((a, b) => b.openai.written + b.claude.written - a.openai.written - a.claude.written);
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-const pad = (n: number): string => String(n).padStart(2, '0');
-const localDate = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 function parse(line: string): any {
   try {

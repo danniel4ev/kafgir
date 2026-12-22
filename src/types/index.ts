@@ -28,7 +28,24 @@ export interface CompanionSettings {
   speechBubbles: boolean;
 }
 
+export type OutfitId = 'beanie' | 'cap' | 'party' | 'headphones' | 'wizard' | 'halo' | 'crown';
+
+/** What companions have earned so far. Kept in ~/.kafgir/companions.json. */
+export interface Growth {
+  xp: number;
+  /** Finished agent turns. */
+  turns: number;
+  /** Days in a row with a finished turn, as of `lastDay`. */
+  streak: number;
+  bestStreak: number;
+  /** Local date of the last finished turn, YYYY-MM-DD. */
+  lastDay: string;
+  /** 'auto' wears the latest one earned. */
+  outfit: 'auto' | 'none' | OutfitId;
+}
+
 export interface CompanionState {
+  growth?: Growth;
   settings: CompanionSettings;
   activeCharacter: CompanionId;
   mood: CompanionMood;
@@ -155,6 +172,8 @@ export interface AgentTurn {
   state: 'working' | 'waiting' | 'stalled' | 'idle';
   /** What it's waiting on, in the tool's own words (Claude Code only). */
   waitingFor?: string;
+  /** Folder it's working in, when known. */
+  cwd?: string;
 }
 
 export interface TokenCount {
@@ -168,7 +187,14 @@ export interface UsageReport {
   /** Oldest first, one per calendar day. */
   days: { date: string; openai: TokenCount; claude: TokenCount }[];
   /** Most written first. */
-  projects: { name: string; openai: TokenCount; claude: TokenCount }[];
+  projects: ProjectUsage[];
+  /** The last 7 days, for the recap. */
+  week: { projects: ProjectUsage[]; skills: { name: string; uses: number }[] };
+}
+export interface ProjectUsage {
+  name: string;
+  openai: TokenCount;
+  claude: TokenCount;
 }
 
 export interface SkillReport {
@@ -235,7 +261,11 @@ export interface WebviewMessage {
     | 'cycleCompanion'
     | 'pickCompanion'
     | 'companionInteract'
-    | 'openStage';
+    | 'openStage'
+    | 'openProject'
+    | 'handoff'
+    | 'saveRecap'
+    | 'pickOutfit';
   payload?: any;
 }
 
@@ -248,6 +278,8 @@ export interface ExtensionMessage {
     | 'switchError'
     | 'switchAuthRequired'
     | 'openManageProfiles'
+    | 'openPlan'
+    | 'openRecap'
     | 'quotaRefreshed'
     | 'scanSuccess'
     | 'notification'

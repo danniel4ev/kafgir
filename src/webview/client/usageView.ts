@@ -1,6 +1,7 @@
 import type { TokenCount, UsageReport } from '../../types';
 import { esc, setHtml } from './dom';
 import { vscode } from './host';
+import { openModal } from './modal';
 
 const TOOLS = [
   { key: 'claude', name: 'Claude' },
@@ -11,8 +12,8 @@ type Tally = Pick<Day, 'claude' | 'openai'>;
 
 const TOP_PROJECTS = 6;
 const $ = (id: string) => document.getElementById(id);
-const written = (t: Tally) => t.claude.written + t.openai.written;
-const compact = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+export const written = (t: Tally) => t.claude.written + t.openai.written;
+export const compact = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 const full = (n: number) => new Intl.NumberFormat('en').format(n);
 const dateOf = (iso: string) => new Date(iso + 'T00:00');
 const dayName = (iso: string) => dateOf(iso).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -25,18 +26,10 @@ export function niceMax(n: number): number {
 }
 
 export function openUsage(): void {
-  $('usage-modal')?.classList.add('open');
-  $('btn-close-usage')?.focus();
+  openModal('usage-modal');
   // The last report stays up while a newer one is read.
   if (!$('usage-body')?.childElementCount) setHtml($('usage-body'), '<p class="usage-note">Reading your session logs…</p>');
   vscode.postMessage({ type: 'loadUsage' });
-}
-
-export function closeUsage(): void {
-  const modal = $('usage-modal');
-  if (!modal?.classList.contains('open')) return;
-  modal.classList.remove('open');
-  $('btn-open-usage')?.focus();
 }
 
 export function renderUsage(report: UsageReport): void {

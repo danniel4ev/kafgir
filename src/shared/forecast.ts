@@ -38,11 +38,10 @@ export interface Forecast {
   beforeReset: boolean;
 }
 
-/** Undefined when there's too little history, or usage is (nearly) flat: no guess is shown then. */
-export function forecast(quota: ProviderQuota | undefined, window: QuotaWindow): Forecast | undefined {
-  const metric = window === 'session' ? quota?.sessionLimit : quota?.weeklyLimit;
-  const used = usedOf(metric);
-  if (!quota || quota.source !== 'live' || quota.stale || used === undefined || used >= 100 || !quota.updatedAt) return undefined;
+/** Percent used per millisecond lately. Undefined when there's too little history to tell. */
+export function paceOf(quota: ProviderQuota | undefined, window: QuotaWindow): { perMs: number } | undefined {
+  const used = usedOf(window === 'session' ? quota?.sessionLimit : quota?.weeklyLimit);
+  if (!quota || quota.source !== 'live' || quota.stale || used === undefined || !quota.updatedAt) return undefined;
 
   const { over, atLeast } = PACE[window];
   const now = quota.updatedAt;
@@ -56,11 +55,17 @@ export function forecast(quota: ProviderQuota | undefined, window: QuotaWindow):
     from = Math.max(h.at, now - over);
     if (h.at <= now - over) break;
   }
-  const elapsed = now - from;
   // Readings are whole percents, so a one-point step says little about the pace.
-  if (elapsed < atLeast || used - start < 2) return undefined;
-  const emptyAt = now + ((100 - used) * elapsed) / (used - start);
-  return { emptyAt, beforeReset: !metric!.resetTimestamp || emptyAt < metric!.resetTimestamp };
+  return now - from < atLeast || used - start < 2 ? undefined : { perMs: (used - start) / (now - from) };
+}
+
+/** Undefined when the pace is unknown, or usage is (nearly) flat: no guess is shown then. */
+export function forecast(quota: ProviderQuota | undefined, window: QuotaWindow): Forecast | undefined {
+  const metric = window === 'session' ? quota?.sessionLimit : quota?.weeklyLimit;
+  const pace = paceOf(quota, window);
+  if (!pace || !metric || metric.usedPercent >= 100) return undefined;
+  const emptyAt = quota!.updatedAt! + (100 - metric.usedPercent) / pace.perMs;
+  return { emptyAt, beforeReset: !metric.resetTimestamp || emptyAt < metric.resetTimestamp };
 }
 
 export function duration(ms: number): string {

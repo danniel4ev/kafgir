@@ -1,4 +1,7 @@
-import type { CompanionState, TelemetryState } from '../../types';
+import type { AIProvider, AgentTurn, CompanionId, CompanionState, TelemetryState } from '../../types';
+import { TOOL_NAME } from '../../shared/forecast';
+import { isTired } from '../../shared/planner';
+import { currentStreak, levelOf, wornOutfit } from '../../shared/progress';
 import {
   CELEBRATE_QUIPS,
   COMPANION_IDS,
@@ -7,12 +10,42 @@ import {
   LATE_NIGHT_QUIPS,
   WELLNESS_QUIPS
 } from '../companions';
-import { reduceMotion } from './dom';
+import { reduceMotion, setText } from './dom';
 import { boot, vscode } from './host';
 import { Sprite } from './sprite';
 
 let state = boot.state as TelemetryState;
 const CODE_GLYPHS = ['{}', '0x1', ';', '</>', '[]', '=>', '++'];
+
+const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];
+/** More agents than this are counted, not drawn. */
+const MAX_AGENTS = 6;
+/** How long an agent stays to celebrate a finished turn. */
+const DONE_MS = 7000;
+/** Raised hands keep this far apart, so their name plates can be read. */
+const ELBOW_ROOM = 118;
+
+/** An agent session on the Stage: one character per project being worked on. */
+interface Agent {
+  key: string;
+  provider: AIProvider;
+  id: string;
+  project: string;
+  label: string;
+  state: 'working' | 'waiting' | 'done';
+  waitingFor?: string;
+  until?: number;
+}
+
+const waitText = (a: Agent) =>
+  a.waitingFor === 'permission prompt' ? 'needs your approval' : a.waitingFor === 'input needed' ? 'has a question' : 'is waiting for you';
+const agentText = (a: Agent) =>
+  `${TOOL_NAME[a.provider]} ${a.state === 'done' ? 'is done' : a.state === 'waiting' ? waitText(a) : 'is working'}`;
+
+function agentOf(provider: AIProvider, t: AgentTurn): Agent {
+  const project = t.cwd?.split(/[\\/]/).filter(Boolean).pop() || t.label;
+  return { key: `${provider}:${t.id}`, provider, id: t.id, project, label: t.label, state: t.state === 'waiting' ? 'waiting' : 'working', waitingFor: t.waitingFor };
+}
 
 class ChiptuneSynth {
   private ctx: AudioContext | null = null;
@@ -53,6 +86,9 @@ class StagePlayground {
   statusHint: HTMLElement;
   stageOff: HTMLElement;
   actors: any[];
+  agents = new Map<string, Agent>();
+  hiddenAgents = 0;
+  outfitBtn: HTMLElement;
   snack: any;
   compState: CompanionState | null;
   lastSig: string;
@@ -74,6 +110,7 @@ class StagePlayground {
     this.hudLabel = document.getElementById('hud-label');
     this.statusHint = document.getElementById('status-hint');
     this.stageOff = document.getElementById('stage-off');
+    this.outfitBtn = document.getElementById('btn-outfit');
 
     this.actors = [];
     this.snack = null;
@@ -119,6 +156,10 @@ class StagePlayground {
       e.stopPropagation();
       synth.chirp(1.2);
       vscode.postMessage({ type: 'cycleCompanion' });
+    });
+    this.outfitBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      vscode.postMessage({ type: 'pickOutfit' });
     });
     document.getElementById('btn-pick').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -219,10 +260,24 @@ class StagePlayground {
 
     const lead = COMPANION_ROSTER[incoming.activeCharacter] || COMPANION_ROSTER.cat;
     const count = Math.max(1, incoming.settings.maxPets || 3);
-    this.hudLabel.textContent = lead.name + (count > 1 ? ' + Squad' : '') + (incoming.mood === 'sleepy' || incoming.mood === 'frozen' ? ' zZ' : '');
-    if (this.statusHint) {
-      this.statusHint.textContent = incoming.statusText || 'Click the floor to toss a snack';
+    setText(this.hudLabel, lead.name + (count > 1 ? ' + Squad' : '') + (incoming.mood === 'sleepy' || incoming.mood === 'frozen' ? ' zZ' : ''));
+    const growth = incoming.growth;
+    this.outfitBtn.hidden = !growth;
+    if (growth) {
+      const { level, into, needed } = levelOf(growth.xp);
+      const streak = currentStreak(growth);
+      setText(this.outfitBtn, `Lv ${level}` + (streak > 1 ? ` · ${streak}-day streak` : ''));
+      this.outfitBtn.style.setProperty('--xp', String(into / needed));
+      this.outfitBtn.title = `${into} of ${needed} XP to level ${level + 1}. Click to pick an outfit.`;
     }
+    this.syncAgents();
+    const waiting = [...this.agents.values()].filter((a) => a.state === 'waiting');
+    setText(
+      this.statusHint,
+      waiting.length
+        ? `${TOOL_NAME[waiting[0].provider]} ${waitText(waiting[0])} in ${waiting[0].project}` + (waiting.length > 1 ? `, and ${waiting.length - 1} more` : '')
+        : (incoming.statusText || 'Click the floor to toss a snack') + (this.hiddenAgents ? ` (+${this.hiddenAgents} more agents)` : '')
+    );
 
     this.syncSquad();
 
@@ -248,7 +303,10 @@ class StagePlayground {
 
   handleEvent(payload) {
     if (!payload || !this.isStageEnabled()) return;
-    if (payload.kind === 'celebrate') {
+    if (payload.kind === 'levelUp') {
+      synth.chirp(1.5);
+      this.celebrateAll(payload.text);
+    } else if (payload.kind === 'celebrate') {
       this.celebrateAll(payload.text || pickRand(CELEBRATE_QUIPS));
     } else if (payload.kind === 'cycle') {
       this.actors.forEach((a) => {
@@ -260,6 +318,29 @@ class StagePlayground {
     }
   }
 
+  /** Who is on stage for the agents: everyone working or waiting, and briefly whoever just finished. */
+  syncAgents() {
+    const now = Date.now();
+    const next = new Map<string, Agent>();
+    for (const p of PROVIDERS) {
+      for (const t of state?.skills?.[p]?.turns ?? []) {
+        const a = agentOf(p, t);
+        const before = this.agents.get(a.key);
+        if (t.state === 'working' || t.state === 'waiting') next.set(a.key, a);
+        else if (t.state === 'idle' && before?.state === 'done' && before.until > now) next.set(a.key, before);
+        else if (t.state === 'idle' && before && before.state !== 'done') {
+          next.set(a.key, { ...before, state: 'done', until: now + DONE_MS });
+          // The Stage may be still by then, with no step to notice the time is up.
+          setTimeout(() => this.isStageEnabled() && (this.syncAgents(), this.syncSquad(), this.refreshFrames()), DONE_MS + 50);
+        }
+      }
+    }
+    const rank = { waiting: 0, working: 1, done: 2 };
+    const sorted = [...next.values()].sort((a, b) => rank[a.state] - rank[b.state] || a.key.localeCompare(b.key));
+    this.hiddenAgents = Math.max(0, sorted.length - MAX_AGENTS);
+    this.agents = new Map(sorted.slice(0, MAX_AGENTS).map((a) => [a.key, a]));
+  }
+
   syncSquad() {
     const activeId = this.compState.activeCharacter;
     const maxPets = Math.max(1, Math.min(6, this.compState.settings.maxPets || 3));
@@ -268,7 +349,9 @@ class StagePlayground {
 
     // Busy AI familiars join the stage automatically
     const familiarSet = new Set();
-    busy.forEach((p) => {
+    const shown = new Set([...this.agents.values()].map((a) => a.provider));
+    // A tool whose sessions can't be told apart gets one character for all of them.
+    busy.filter((p) => !shown.has(p)).forEach((p) => {
       const fid = COMPANION_PROVIDER_FAMILIAR[p];
       if (fid) {
         familiarSet.add(fid);
@@ -277,7 +360,7 @@ class StagePlayground {
     });
 
     // Fill remaining squad slots with varied buddies
-    const others = COMPANION_IDS.filter((id) => !ids.includes(id));
+    const others = COMPANION_IDS.filter((id) => !ids.includes(id) && !(shown.size && COMPANION_ROSTER[id].provider));
     const baseIdx = COMPANION_IDS.indexOf(activeId);
     let step = 0;
     while (ids.length < maxPets && step < others.length) {
@@ -287,7 +370,8 @@ class StagePlayground {
 
     if (this.cameo && !ids.includes(this.cameo.id)) ids.push(this.cameo.id);
 
-    const sig = ids.join(',') + '|' + Array.from(familiarSet).join(',');
+    const agents = [...this.agents.values()];
+    const sig = JSON.stringify([ids, [...familiarSet], agents]);
     if (sig === this.lastSig) return;
     this.lastSig = sig;
 
@@ -311,15 +395,52 @@ class StagePlayground {
       }
     });
 
+    agents.forEach((agent, i) => {
+      let actor = prevMap.get(agent.key);
+      prevMap.delete(agent.key);
+      if (!actor) {
+        const x = 24 + ((i + 0.5) / agents.length) * (stageW - 100);
+        actor = this.createActor(COMPANION_PROVIDER_FAMILIAR[agent.provider], x, i, false, agent);
+      }
+      this.applyAgent(actor, agent, nextActors);
+      nextActors.push(actor);
+    });
+
     prevMap.forEach((a) => a.el.remove());
     this.actors = nextActors;
   }
 
-  createActor(id, startX, index, isFamiliar) {
+  applyAgent(actor, agent: Agent, others: any[]) {
+    const before = actor.agent.state;
+    const isNew = !actor.placed;
+    actor.placed = true;
+    actor.agent = agent;
+    actor.tag.textContent = agent.project;
+    actor.el.classList.toggle('is-waiting', agent.state === 'waiting');
+    actor.el.classList.toggle('is-done', agent.state === 'done');
+    actor.el.setAttribute('aria-label', `${agentText(agent)} in ${agent.project}. Go there.`);
+    if (agent.state === before && !isNew) return;
+    if (agent.state === 'waiting') {
+      const maxX = Math.max(60, this.layer.clientWidth - 90);
+      const taken = others.filter((o) => o.agent?.state === 'waiting').map((o) => o.x);
+      const free = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
+        .map((n) => actor.x + n * ELBOW_ROOM)
+        .find((x) => x >= 34 && x <= maxX && taken.every((t) => Math.abs(t - x) >= ELBOW_ROOM - 8));
+      actor.x = free ?? Math.min(maxX, Math.max(34, actor.x));
+      actor.el.style.left = actor.x + 'px';
+      if (!isNew) synth.chirp(1.3);
+    } else if (agent.state === 'done') {
+      this.jump(actor);
+      this.spawnParticles(actor, ['✦', '★', '✦']);
+      if (this.compState.settings.speechBubbles) this.showBubble(actor, 'Done!', DONE_MS - 1500);
+    }
+  }
+
+  createActor(id: CompanionId, startX: number, index: number, isFamiliar: boolean, agent?: Agent) {
     const meta = COMPANION_ROSTER[id] || COMPANION_ROSTER.cat;
     const size = this.getSpriteSize();
     const el = document.createElement('div');
-    el.className = 'actor anim-walk' + (isFamiliar ? ' is-familiar' : '');
+    el.className = 'actor anim-walk' + (isFamiliar ? ' is-familiar' : '') + (agent ? ' is-agent' : '');
     el.style.setProperty('--c-accent', meta.accent);
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
@@ -338,6 +459,13 @@ class StagePlayground {
     const shadow = document.createElement('div');
     shadow.className = 'actor-shadow';
 
+    if (agent) {
+      const hand = document.createElement('div');
+      hand.className = 'actor-hand';
+      hand.textContent = '✋';
+      hand.setAttribute('aria-hidden', 'true');
+      el.appendChild(hand);
+    }
     el.appendChild(bubble);
     el.appendChild(tag);
     el.appendChild(sprite);
@@ -345,7 +473,10 @@ class StagePlayground {
     this.layer.appendChild(el);
 
     const actor = {
-      id,
+      id: agent?.key ?? id,
+      agent,
+      placed: false,
+      tag,
       meta,
       el,
       sprite: new Sprite(sprite, id, size),
@@ -366,6 +497,11 @@ class StagePlayground {
 
     const pet = (e?: Event) => {
       e?.stopPropagation();
+      if (actor.agent) {
+        synth.chirp(1.2);
+        vscode.postMessage({ type: 'openProject', payload: { provider: actor.agent.provider, id: actor.agent.id } });
+        return;
+      }
       synth.chirp(meta.pitchOffset || 1.0);
       this.jump(actor);
       this.spawnParticles(actor, ['♥', '✦', '♪']);
@@ -383,7 +519,10 @@ class StagePlayground {
     el.addEventListener('pointerenter', () => {
       const rect = el.getBoundingClientRect();
       actor.el.style.setProperty('--dir', this.pointerX < rect.left + rect.width / 2 ? '-1' : '1');
-      const msg = actor.isFamiliar
+      const about = actor.agent;
+      const msg = about
+        ? agentText(about) + (about.label !== about.project ? ` on “${about.label.slice(0, 40)}”` : '') + ' · click to go there'
+        : actor.isFamiliar
         ? (meta.provider === 'claude' ? 'Claude is working!' : meta.provider === 'gemini' ? 'AntiGravity is working!' : 'Codex is working!')
         : (this.compState?.mood === 'typing' ? meta.name + ' · typing fast!' : this.compState?.mood === 'sleepy' ? meta.name + ' · napping zZ' : meta.name);
       this.showBubble(actor, msg, 0, true);
@@ -408,7 +547,7 @@ class StagePlayground {
     this.layer.appendChild(el);
     this.snack = { x, el, until: Date.now() + 9000 };
     synth.chirp(1.45);
-    this.actors.forEach((a) => {
+    this.actors.filter((a) => !a.agent).forEach((a) => {
       a.pauseUntil = 0;
       a.moving = true;
       a.dir = x >= a.x + 26 ? 1 : -1;
@@ -483,13 +622,23 @@ class StagePlayground {
     const mood = this.compState?.mood || 'active';
     const frozen = mood === 'frozen' || reduceMotion.matches;
     const size = this.getSpriteSize();
+    const outfit = wornOutfit(this.compState?.growth);
+    const tired = Object.fromEntries(PROVIDERS.map((p) => [p, isTired(state?.profiles ?? [], p)]));
     this.actors.forEach((a) => {
       a.size = size;
       a.sprite.resize(size);
-      a.el.classList.toggle('is-frozen', frozen);
+      a.sprite.dress(a.id === this.compState?.activeCharacter ? outfit : undefined);
+      const provider = a.agent?.provider ?? a.meta.provider;
+      a.tired = provider ? tired[provider] : this.compState?.quotaAlert === 'critical';
+      a.el.classList.toggle('is-tired', a.tired);
+      a.el.classList.toggle('is-frozen', frozen && (!a.agent || reduceMotion.matches));
       if (a.jumpTimer) return;
       a.el.classList.remove('anim-bob', 'anim-walk', 'anim-run', 'anim-sleep');
-      if (mood === 'sleepy' || mood === 'frozen') {
+      if (a.agent) {
+        const running = a.agent.state === 'working';
+        a.el.classList.add(running ? 'anim-run' : 'anim-bob');
+        a.sprite.show(a.agent.state === 'done' ? 'happy' : running ? (this.frameToggle ? 'walk1' : 'walk0') : this.frameToggle ? 'idle1' : 'idle0');
+      } else if (mood === 'sleepy' || mood === 'frozen') {
         a.el.classList.add('anim-sleep');
         a.sprite.show('sleep');
       } else if (this.snack) {
@@ -566,7 +715,9 @@ class StagePlayground {
     const speedMult = this.snack ? 2.15 : mood === 'typing' ? 1.5 : freq === 'lively' ? 1.3 : freq === 'calm' ? 0.72 : 1.0;
     if (mood !== 'sleepy') {
       for (const a of this.actors) {
-        if (this.snack) {
+        if (a.agent && a.agent.state !== 'working') continue;
+        const pace = a.speed * speedMult * (a.tired ? 0.45 : 1);
+        if (this.snack && !a.agent) {
           const target = this.snack.x - 26;
           const diff = target - a.x;
           if (Math.abs(diff) < 16) {
@@ -576,13 +727,13 @@ class StagePlayground {
             this.jump(a);
             this.spawnParticles(a, ['✦', '♥', '+1']);
             synth.chirp(a.meta.pitchOffset || 1.15);
-            if (this.compState.settings.speechBubbles) this.showBubble(a, 'nom nom! +XP', 2200);
+            if (this.compState.settings.speechBubbles) this.showBubble(a, 'nom nom!', 2200);
             this.spawnAt(sx, this.layer.clientHeight - 24, '★', '#facc15');
             continue;
           }
           a.dir = diff >= 0 ? 1 : -1;
           a.el.style.setProperty('--dir', String(a.dir));
-          a.x += a.dir * a.speed * speedMult * dt;
+          a.x += a.dir * pace * dt;
           a.moving = true;
         } else {
           if (wall < a.pauseUntil) { a.moving = false; continue; }
@@ -591,7 +742,7 @@ class StagePlayground {
             if (Math.random() < 0.35) a.dir = -a.dir;
             a.el.style.setProperty('--dir', String(a.dir));
           }
-          a.x += a.dir * a.speed * speedMult * dt;
+          a.x += a.dir * pace * dt;
           if (a.x <= 8) {
             a.x = 8; a.dir = 1; a.el.style.setProperty('--dir', '1');
             a.pauseUntil = wall + 1200 + Math.random() * 2000; a.moving = false;
@@ -623,7 +774,8 @@ class StagePlayground {
     if (wall > this.nextGlyphAt && this.actors.length && mood !== 'sleepy') {
       const gap = mood === 'typing' ? 1800 : freq === 'lively' ? 4200 : 8000;
       this.nextGlyphAt = wall + gap + Math.random() * 2000;
-      this.spawnParticles(pickRand(this.actors), [pickRand(CODE_GLYPHS)]);
+      const who = pickRand(this.actors);
+      this.spawnParticles(who, [who.tired ? '💧' : pickRand(CODE_GLYPHS)]);
     }
   }
 }

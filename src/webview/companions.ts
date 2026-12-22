@@ -1572,34 +1572,3 @@ export function getTickIntervalMs(frequency: CompanionFrequency, mood: Companion
   if (frequency === 'calm') return 3600;
   return 2600;
 }
-
-/** Builds a crisp merged-rect SVG for a 12x12 pixel frame. */
-export function buildPixelSpriteSvg(
-  id: CompanionId,
-  frame: keyof CompanionMeta['frames'] = 'idle0',
-  size = 28
-): string {
-  const meta = COMPANION_ROSTER[id] ?? COMPANION_ROSTER.cat;
-  const rows = meta.frames[frame] ?? meta.frames.idle0;
-  const height = rows.length;
-  const width = rows[0]?.length ?? 12;
-  const rects: string[] = [];
-
-  for (let y = 0; y < height; y++) {
-    const row = rows[y];
-    let x = 0;
-    while (x < row.length) {
-      const ch = row[x];
-      if (ch === '.' || !meta.palette[ch]) {
-        x++;
-        continue;
-      }
-      let span = 1;
-      while (x + span < row.length && row[x + span] === ch) span++;
-      rects.push(`<rect x="${x}" y="${y}" width="${span}" height="1" fill="${meta.palette[ch]}"/>`);
-      x += span;
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true">${rects.join('')}</svg>`;
-}

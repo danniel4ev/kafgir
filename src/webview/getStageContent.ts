@@ -37,6 +37,7 @@ export function getStageContent(initialStateJson: string, assets: PageAssets): s
         <span class="hud-dot"></span>
         <span id="hud-label">Kafgir Stage</span>
       </button>
+      <button type="button" class="hud-chip hud-level" id="btn-outfit" title="Pick an outfit" hidden></button>
       <button type="button" class="hud-chip" id="btn-snack" title="Toss a code snack">✦ Snack</button>
       <button type="button" class="hud-chip" id="btn-pick" title="Pick companion or mode">⋯ Pick</button>
     </div>

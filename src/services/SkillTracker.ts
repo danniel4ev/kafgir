@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 import { AccountManager } from './AccountManager';
 import { AgentTurn, LiveSession, LiveSkill, SkillReport } from '../types';
 import { run } from './auth/fsUtil';
@@ -28,7 +29,7 @@ interface Load {
 }
 
 /** What we know about one session log, built up incrementally as the file grows. */
-interface LogState {
+export interface LogState {
   offset: number;
   rest: string;
   loads: Map<string, Load>;
@@ -36,14 +37,15 @@ interface LogState {
   /** A turn has started and not finished yet. */
   turnOpen: boolean;
   label?: string;
+  cwd?: string;
   /** Codex: started by another thread, which reports for it. */
   isSubagent?: boolean;
 }
 
 /** A session plus what its turn is up to, before it's split into what the views need. */
-type Tracked = LiveSession & { turn: AgentTurn['state']; waitingFor?: string; quiet?: boolean };
+type Tracked = LiveSession & { turn: AgentTurn['state']; waitingFor?: string; cwd?: string; quiet?: boolean };
 
-const newLog = (): LogState => ({ offset: 0, rest: '', loads: new Map(), lastPromptAt: 0, turnOpen: false });
+export const newLog = (): LogState => ({ offset: 0, rest: '', loads: new Map(), lastPromptAt: 0, turnOpen: false });
 
 /**
  * Skills the agents are using right now, read live from what the tools already write:
@@ -59,6 +61,7 @@ export class SkillTracker {
   private running?: Promise<void>;
   private logs = new Map<string, LogState & { size: number; mtime: number }>();
   private agy = new Map<string, { mtime: number; loads: Map<string, Load>; turnOpen?: boolean }>();
+  private agyIndex?: { mtime: string; chats: Map<string, AgyChat> };
   private codexOlder: { at: number; files: string[] } = { at: 0, files: [] };
   private codexNames?: { mtime: number; names: Map<string, string> };
 
@@ -113,7 +116,8 @@ export class SkillTracker {
       sessions.push({
         ...toSession(info.sessionId, label, busy, log, wroteAt || info.updatedAt || 0),
         turn: busy ? 'working' : waiting ? 'waiting' : 'idle',
-        waitingFor: waiting && typeof info.waitingFor === 'string' ? info.waitingFor : undefined
+        waitingFor: waiting && typeof info.waitingFor === 'string' ? info.waitingFor : undefined,
+        cwd: typeof info.cwd === 'string' ? info.cwd : undefined
       });
     }
     this.forgetLogs('claude:', seen);
@@ -160,6 +164,7 @@ export class SkillTracker {
       sessions.push({
         ...toSession(id, names.get(id) || log.label || 'Codex session', busy, log, mtime),
         turn: busy ? 'working' : log.turnOpen ? 'stalled' : 'idle',
+        cwd: log.cwd,
         quiet: log.isSubagent
       });
     }
@@ -197,6 +202,7 @@ export class SkillTracker {
       return { sessions: [], openSessions: openCount, busySessions: busyOnlyCount, activeAt: Math.max(...files.map((f) => f.mtime)), note: 'Install sqlite3 to see AntiGravity skills' };
     }
 
+    const about = await this.agyChats(dirs.map((d) => path.join(path.dirname(d), 'conversation_summaries.db')));
     const sessions: Tracked[] = [];
     const seen = new Set<string>();
     let lastUsed: SkillReport['lastUsed'];
@@ -214,13 +220,24 @@ export class SkillTracker {
       const log: LogState = { ...newLog(), loads: entry.loads };
       const id = path.basename(file, '.db');
       sessions.push({
-        ...toSession(id, `Chat ${id.slice(0, 4)}`, busy, log, mtime),
+        ...toSession(id, about.get(id)?.title || `Chat ${id.slice(0, 4)}`, busy, log, mtime),
         // Without a readable step there's only "it went quiet", which isn't the same as done.
-        turn: busy ? 'working' : entry.turnOpen === false ? 'idle' : 'stalled'
+        turn: busy ? 'working' : entry.turnOpen === false ? 'idle' : 'stalled',
+        cwd: about.get(id)?.cwd
       });
     }
     for (const k of this.agy.keys()) if (!seen.has(k)) this.agy.delete(k);
     return finish(sessions, lastUsed);
+  }
+
+  /** Chat titles and folders, from the index AntiGravity keeps next to its conversations. */
+  private async agyChats(files: string[]): Promise<Map<string, AgyChat>> {
+    const mtime = files.map((f) => Math.max(safeMtime(f), safeMtime(`${f}-wal`))).join();
+    if (this.agyIndex?.mtime !== mtime) {
+      const chats = await Promise.all(files.filter((f) => safeMtime(f)).map(readAgyIndex));
+      this.agyIndex = { mtime, chats: new Map(chats.flatMap((c) => [...c])) };
+    }
+    return this.agyIndex.chats;
   }
 
   // ───────────────────────── incremental log reading ─────────────────────────
@@ -319,7 +336,7 @@ const SKILL_PATH = /([^\s"'`\\(]*\/([A-Za-z0-9_.:-]+)\/SKILL\.md)/g;
 const READ_CMD = /(?:^|[\s"'`(])(cat|sed|head|tail|nl|less|more|bat|awk|Get-Content|gc|type)\s[^\n;|&]*$/;
 const SEGMENT_BREAK = /\\n|\n|&&|\|\||;|\|/;
 
-function parseCodexLine(line: string, s: LogState): void {
+export function parseCodexLine(line: string, s: LogState): void {
   const isTurn = line.includes('"task_started"') || line.includes('"task_complete"') || line.includes('"turn_aborted"');
   const isMeta = !s.label && line.includes('"session_meta"');
   if (!isTurn && !isMeta && !line.includes('SKILL.md')) return;
@@ -330,6 +347,7 @@ function parseCodexLine(line: string, s: LogState): void {
 
   if (e.type === 'session_meta') {
     s.label = folderName(p.cwd);
+    s.cwd = typeof p.cwd === 'string' ? p.cwd : undefined;
     s.isSubagent = Boolean(p.source?.subagent);
     return;
   }
@@ -363,9 +381,46 @@ function codexToolInput(p: any): string | undefined {
 // ───────────────────────── AntiGravity parsing ─────────────────────────
 
 let sqliteAvailable: boolean | undefined;
-async function hasSqlite(): Promise<boolean> {
+export async function hasSqlite(): Promise<boolean> {
   sqliteAvailable ??= (await run('sqlite3', ['-version'], undefined, 4000)).code === 0;
   return sqliteAvailable;
+}
+
+/** What a query prints, or undefined when the database can't be read. */
+export async function querySqlite(file: string, sql: string): Promise<string | undefined> {
+  const base = `file:${file.replace(/%/g, '%25').replace(/\?/g, '%3f').replace(/#/g, '%23')}`;
+  // Read-only sees writes still in the WAL; immutable is the fallback when the file can't be opened that way.
+  for (const mode of ['mode=ro', 'immutable=1']) {
+    const r = await run('sqlite3', [`${base}?${mode}`, sql], undefined, 8000);
+    if (r.code === 0) return r.stdout;
+  }
+  return undefined;
+}
+
+export interface AgyChat {
+  title: string;
+  cwd?: string;
+}
+
+export async function readAgyIndex(file: string): Promise<Map<string, AgyChat>> {
+  const rows = await querySqlite(
+    file,
+    `select conversation_id, hex(title), hex(workspace_uris) from conversation_summaries order by last_modified_time desc limit 200;`
+  );
+  const out = new Map<string, AgyChat>();
+  for (const row of (rows ?? '').split('\n')) {
+    const [id, title, uris] = row.trim().split('|');
+    if (!id) continue;
+    const text = (hex: string | undefined) => Buffer.from(hex ?? '', 'hex').toString('utf8');
+    let cwd: string | undefined;
+    try {
+      cwd = fileURLToPath(JSON.parse(text(uris))[0]);
+    } catch {
+      /* no folder open, or not one on this computer */
+    }
+    out.set(id, { title: text(title).trim(), cwd });
+  }
+  return out;
 }
 
 /** Step type AntiGravity uses for a finished `view_file` call. */
@@ -383,14 +438,11 @@ async function readAgyConversation(file: string, mtime: number): Promise<{ loads
     `where step_type = ${AGY_VIEW_FILE_STEP} and instr(substr(step_payload, 1, 1024), 'SKILL.md') > 0; ` +
     `select 'last', step_type, status, hex(case when step_type = ${AGY_RESPONSE_STEP} then step_payload end) ` +
     `from steps order by idx desc limit 1;`;
-  const base = `file:${file.replace(/\?/g, '%3f').replace(/#/g, '%23')}`;
-  // Read-only sees writes still in the WAL; immutable is the fallback when the file can't be opened that way.
-  let r = await run('sqlite3', [`${base}?mode=ro`, sql], undefined, 8000);
-  if (r.code !== 0) r = await run('sqlite3', [`${base}?immutable=1`, sql], undefined, 8000);
-  if (r.code !== 0) return { loads: out };
+  const rows = await querySqlite(file, sql);
+  if (rows === undefined) return { loads: out };
   let turnOpen: boolean | undefined;
   const s: LogState = { ...newLog(), loads: out };
-  for (const hex of r.stdout.split('\n')) {
+  for (const hex of rows.split('\n')) {
     if (!hex.trim()) continue;
     if (hex.startsWith('last|')) {
       const [, type, status, payload] = hex.trim().split('|');
@@ -491,10 +543,10 @@ function finish(sessions: Tracked[], lastUsed: SkillReport['lastUsed'], note?: s
   sessions.sort((a, b) => Number(b.busy) - Number(a.busy) || minute(b) - minute(a) || a.id.localeCompare(b.id));
   const working = sessions.filter((s) => s.busy);
   return {
-    sessions: sessions.filter((s) => s.skills.length > 0).map(({ turn, waitingFor, quiet, ...s }) => s),
+    sessions: sessions.filter((s) => s.skills.length > 0).map(({ turn, waitingFor, cwd, quiet, ...s }) => s),
     turns: sessions
       .filter((s) => !s.quiet)
-      .map((s) => ({ id: s.id, label: s.label, state: s.turn, waitingFor: s.waitingFor }))
+      .map((s) => ({ id: s.id, label: s.label, state: s.turn, waitingFor: s.waitingFor, cwd: s.cwd }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     openSessions: sessions.length,
     busySessions: working.length,
@@ -512,7 +564,7 @@ function originOf(p: string): LiveSkill['origin'] {
 }
 
 /** Claude Code stores transcripts under projects/<cwd with separators replaced by "-">. */
-function findClaudeTranscript(configDir: string, sessionId: string, cwd?: string): string | undefined {
+export function findClaudeTranscript(configDir: string, sessionId: string, cwd?: string): string | undefined {
   const projects = path.join(configDir, 'projects');
   if (cwd) {
     const guess = path.join(projects, cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
@@ -536,7 +588,7 @@ function isAlive(pid: unknown): boolean {
 }
 
 /** Newest `count` day folders (sessions/YYYY/MM/DD). */
-function recentDayDirs(root: string, count: number): string[] {
+export function recentDayDirs(root: string, count: number): string[] {
   const out: string[] = [];
   const desc = (d: string) => safeReaddir(d).sort().reverse();
   for (const y of desc(root))
@@ -548,18 +600,18 @@ function recentDayDirs(root: string, count: number): string[] {
   return out;
 }
 
-function listFiles(dir: string, match: (f: string) => boolean): { file: string; mtime: number }[] {
+export function listFiles(dir: string, match: (f: string) => boolean): { file: string; mtime: number }[] {
   return safeReaddir(dir)
     .filter(match)
     .map((f) => ({ file: path.join(dir, f), mtime: safeMtime(path.join(dir, f)) }))
     .filter((f) => f.mtime > 0);
 }
 
-function folderName(p: unknown): string | undefined {
+export function folderName(p: unknown): string | undefined {
   return typeof p === 'string' && p ? path.basename(p) : undefined;
 }
 
-function safeReaddir(d: string): string[] {
+export function safeReaddir(d: string): string[] {
   try {
     return fs.readdirSync(d);
   } catch {
@@ -567,7 +619,7 @@ function safeReaddir(d: string): string[] {
   }
 }
 
-function safeMtime(f: string): number {
+export function safeMtime(f: string): number {
   try {
     return fs.statSync(f).mtimeMs;
   } catch {
@@ -587,7 +639,7 @@ function readJsonFile(f: string): any {
   return safeParse(readTextFile(f));
 }
 
-function safeParse(s: string | undefined): any {
+export function safeParse(s: string | undefined): any {
   if (!s) return undefined;
   try {
     return JSON.parse(s);

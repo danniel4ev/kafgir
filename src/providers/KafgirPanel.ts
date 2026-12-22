@@ -13,6 +13,8 @@ export class KafgirPanel {
   private readonly _panel: vscode.WebviewPanel;
   private readonly _extensionUri: vscode.Uri;
   private _disposables: vscode.Disposable[] = [];
+  /** Messages sent before the page could listen. */
+  private _waiting?: { type: string; payload?: unknown }[] = [];
 
   public static createOrShow(
     extensionUri: vscode.Uri,
@@ -89,7 +91,8 @@ export class KafgirPanel {
   }
 
   public postMessage(message: { type: string; payload?: unknown }): void {
-    void this._panel.webview.postMessage(message);
+    if (this._waiting) this._waiting.push(message);
+    else void this._panel.webview.postMessage(message);
   }
 
   private sendTelemetry(): void {
@@ -100,6 +103,11 @@ export class KafgirPanel {
   }
 
   private async handleMessage(msg: WebviewMessage): Promise<void> {
+    if (msg.type === 'ready') {
+      const waiting = this._waiting ?? [];
+      this._waiting = undefined;
+      waiting.forEach((m) => this.postMessage(m));
+    }
     await handleWebviewMessage(msg, (m) => this._panel.webview.postMessage(m), this.accountManager, this.quotaTracker);
   }
 

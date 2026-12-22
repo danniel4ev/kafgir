@@ -1,4 +1,6 @@
 import type { AIProvider, CompanionSettings, CompanionState } from '../../types';
+import { isTired } from '../../shared/planner';
+import { wornOutfit } from '../../shared/progress';
 import { COMPANION_PROVIDER_FAMILIAR, COMPANION_ROSTER } from '../companions';
 import { reduceMotion } from './dom';
 import { vscode } from './host';
@@ -22,6 +24,7 @@ export class CompanionEngine {
   groups: Record<AIProvider, any[]>;
   busy: Record<AIProvider, boolean>;
   compState: Pick<CompanionState, 'mood'> & { settings: Partial<CompanionSettings> };
+  tired: Record<AIProvider, boolean> = { openai: false, gemini: false, claude: false };
   frameToggle: number;
   loopId: number | null;
   lastStepAt: number;
@@ -89,6 +92,15 @@ export class CompanionEngine {
       this.buildTracks();
       this.built = true;
     }
+
+    const outfit = wornOutfit(nextState?.companions?.growth);
+    ['openai', 'gemini', 'claude'].forEach((p) => {
+      this.tired[p] = isTired(nextState?.profiles ?? [], p as AIProvider);
+      this.groups[p].forEach((a) => {
+        a.el.classList.toggle('is-tired', this.tired[p]);
+        if (a.isPrimary) a.sprite.dress(outfit);
+      });
+    });
 
     this.refreshAll();
     this.syncLoop();
@@ -170,7 +182,9 @@ export class CompanionEngine {
           const rect = el.getBoundingClientRect();
           actor.el.style.setProperty('--dir', this.pointerX < rect.left + rect.width / 2 ? '-1' : '1');
           const txt = this.busy[p]
-            ? meta.name + ' · working!'
+            ? meta.name + (this.tired[p] ? ' · working, but nearly out of quota' : ' · working!')
+            : this.tired[p]
+            ? meta.name + ' · worn out: quota is low'
             : actor.state === 'wonder'
             ? meta.name + ' · wondering…'
             : actor.state === 'sleep' || this.compState?.mood === 'sleepy'
@@ -190,7 +204,7 @@ export class CompanionEngine {
 
   handleEvent(payload) {
     if (!payload || !this.isPerchesEnabled()) return;
-    if (payload.kind === 'celebrate' || payload.kind === 'cycle') {
+    if (['celebrate', 'cycle', 'levelUp'].includes(payload.kind)) {
       ['openai', 'gemini', 'claude'].forEach((p) => {
         this.groups[p].forEach((a) => {
           this.jump(a);
@@ -337,7 +351,7 @@ export class CompanionEngine {
 
         // Patrol along the card top border
         if (a.state === 'walk' || isBusy) {
-          const speedMult = isBusy ? 1.85 : mood === 'typing' ? 1.35 : 1.0;
+          const speedMult = (isBusy ? 1.85 : mood === 'typing' ? 1.35 : 1.0) * (this.tired[p] ? 0.45 : 1);
           a.x += a.dir * a.speed * speedMult * dt;
           if (a.x <= 2) {
             a.x = 2; a.dir = 1; a.el.style.setProperty('--dir', '1');
@@ -350,7 +364,7 @@ export class CompanionEngine {
         // Occasional wandering / working mini glyphs
         if (wall >= a.nextGlyphAt) {
           a.nextGlyphAt = wall + (isBusy ? 2200 + Math.random() * 1800 : 7000 + Math.random() * 6000);
-          const pool = isBusy ? MINI_BUSY_GLYPHS : MINI_WONDER_GLYPHS;
+          const pool = this.tired[p] ? ['💧', '…'] : isBusy ? MINI_BUSY_GLYPHS : MINI_WONDER_GLYPHS;
           if (a.state !== 'sleep') this.spawnGlyph(a, pickMini(pool));
         }
       });

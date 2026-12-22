@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildPixelSpriteSvg,
   COMPANION_IDS,
   COMPANION_PROVIDER_FAMILIAR,
   COMPANION_ROSTER,
@@ -12,6 +11,7 @@ import {
   nextCompanionId,
   pickCharacterForContext
 } from '../src/webview/companions';
+import { buildPixelSpriteSvg } from '../src/webview/outfits';
 import {
   computeCompanionMood,
   FROZEN_IDLE_MS,

@@ -5,7 +5,10 @@ import { CompanionEngine } from './companionEngine';
 import { esc, setHtml, setText, timeAgo } from './dom';
 import { boot, onPreviewMessage, vscode } from './host';
 import { SoundSynth } from './synth';
-import { closeUsage, openUsage, renderUsage } from './usageView';
+import { closeModals as closeOverlays } from './modal';
+import { initPlan, openPlan, renderPlan } from './planView';
+import { initRecap, openRecap, renderRecap } from './recapView';
+import { openUsage, renderUsage } from './usageView';
 
 let state = boot.state as TelemetryState;
 const synth = new SoundSynth(state.soundEnabled !== false);
@@ -202,6 +205,7 @@ function renderApp() {
     renderManageProfiles();
   }
 
+  renderPlan();
   if (companionEngine) {
     companionEngine.update(state);
   }
@@ -395,7 +399,7 @@ function renderProviderColumn(provider) {
           <div class="profile-identicon">${esc(prof.name.slice(0, 2).toUpperCase())}</div>
           <div class="profile-names">
             <div class="profile-title">
-              ${esc(prof.name)}
+              <span title="${esc(prof.name)}">${esc(prof.name)}</span>
               ${prof.isActive ? '<span class="profile-active-tag">Active</span>' : ''}
             </div>
             <div class="profile-email" title="${esc(prof.email)}">${esc(prof.email)}</div>
@@ -650,7 +654,13 @@ document.getElementById('btn-open-usage')?.addEventListener('click', () => {
   synth.playVenomClick();
   openUsage();
 });
-document.getElementById('btn-close-usage')?.addEventListener('click', closeUsage);
+document.getElementById('btn-open-plan')?.addEventListener('click', () => {
+  synth.playVenomClick();
+  openPlan();
+});
+initPlan(() => state);
+initRecap(() => state);
+document.querySelectorAll('[data-close-modal]').forEach((btn) => btn.addEventListener('click', () => closeModals()));
 document.querySelectorAll('.modal-overlay').forEach((overlay) => {
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) closeModals();
@@ -660,7 +670,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeModals();
 });
 function closeModals() {
-  closeUsage();
+  closeOverlays();
   closeManageModal();
 }
 
@@ -773,12 +783,21 @@ window.addEventListener('message', (event) => {
     applyActivity();
   } else if (msg.type === 'usageReport') {
     renderUsage(msg.payload);
+    renderRecap(msg.payload);
+  } else if (msg.type === 'openPlan') {
+    openPlan();
+  } else if (msg.type === 'openRecap') {
+    openRecap();
   } else if (msg.type === 'switchSuccess') {
     synth.playSwitchChime();
     companionEngine?.handleEvent({ kind: 'celebrate' });
     showToast(msg.payload.message, '✨');
   } else if (msg.type === 'companionEvent') {
     companionEngine?.handleEvent(msg.payload);
+    if (msg.payload?.kind === 'levelUp') {
+      synth.playSwitchChime();
+      showToast(msg.payload.text, '🎉');
+    }
   } else if (msg.type === 'openManageProfiles') {
     openManageModal(msg.payload?.provider || 'all', msg.payload?.profileId);
   } else if (msg.type === 'scanSuccess') {
@@ -833,6 +852,8 @@ function handleMockMessage(msg: WebviewMessage) {
     showToast('Kafgir: Discovered active system accounts!', '🔍');
   } else if (msg.type === 'restartExtensionHost') {
     showToast('Extension Host reloaded successfully!', '⚡');
+  } else if (['loadUsage', 'handoff', 'saveRecap'].includes(msg.type)) {
+    showToast('This works inside VS Code, not in the preview.', 'ℹ️');
   } else if (msg.type === 'cycleCompanion') {
     showToast('Open Kafgir Stage in the bottom panel to cycle companions.', '✦');
   } else if (msg.type === 'pickCompanion') {

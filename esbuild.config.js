@@ -37,7 +37,7 @@ const webviews = {
 function copyFontLicenses() {
   const dir = path.join(webviews.outdir, 'fonts');
   fs.mkdirSync(dir, { recursive: true });
-  for (const font of ['inter', 'jetbrains-mono', 'outfit', 'vazirmatn']) {
+  for (const font of ['atkinson-hyperlegible-next', 'jetbrains-mono', 'outfit', 'vazirmatn']) {
     fs.copyFileSync(path.join('node_modules', '@fontsource-variable', font, 'LICENSE'), path.join(dir, `${font}-LICENSE.txt`));
   }
 }

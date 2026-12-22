@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { duration, forecast, QuotaWindow, TOOL_NAME } from '../shared/forecast';
 import { AccountProfile, LimitMetric, TelemetryState } from '../types';
+import { metricOf, remainingOf } from '../shared/planner';
 import { Claims } from './Claims';
 
 /** An alert is armed again once the window has recovered by this much. */
@@ -12,17 +13,6 @@ export interface LowQuota {
   profile: AccountProfile;
   window: QuotaWindow;
   metric: LimitMetric;
-}
-
-const metricOf = (p: AccountProfile, w: QuotaWindow): LimitMetric | undefined => {
-  const m = w === 'session' ? p.quota?.sessionLimit : p.quota?.weeklyLimit;
-  return p.quota?.source === 'live' && m && m.available !== false ? m : undefined;
-};
-
-/** What an account can still be used for: the tighter of its two windows. */
-export function remainingOf(p: AccountProfile): number | undefined {
-  const left = [metricOf(p, 'session'), metricOf(p, 'weekly')].flatMap((m) => (m ? [m.remainingPercent] : []));
-  return left.length ? Math.min(...left) : undefined;
 }
 
 /** The signed-out account of the same tool with the most quota left, if it's clearly better. */
@@ -68,14 +58,19 @@ export class QuotaAlerts {
   private async warn(low: LowQuota, state: TelemetryState, threshold: number): Promise<void> {
     const text = `Kafgir: ${describeLow(low)}`;
     const other = bestAlternative(state.profiles, low.profile, threshold);
+    // Something is under way here that another tool could take over.
+    const handOff = state.skills?.[low.profile.provider]?.turns?.length ? ['Hand Off Task'] : [];
     if (!other) {
-      const pick = await vscode.window.showWarningMessage(text, 'Open Kafgir');
-      if (pick) await vscode.commands.executeCommand('kafgir.openDashboard');
+      const pick = await vscode.window.showWarningMessage(text, 'Open Kafgir', ...handOff);
+      if (pick === 'Open Kafgir') await vscode.commands.executeCommand('kafgir.openDashboard');
+      else if (pick) await vscode.commands.executeCommand('kafgir.handoff', low.profile.provider);
       return;
     }
     const working = (state.skills?.[low.profile.provider]?.busySessions ?? 0) > 0;
     const caution = working ? ' An agent is working right now; switching may interrupt it.' : '';
     const button = `Switch to ${other.name} (${remainingOf(other)}% left)`;
-    if ((await vscode.window.showWarningMessage(text + caution, button, 'Not Now')) === button) await this.switchTo(other.id);
+    const pick = await vscode.window.showWarningMessage(text + caution, button, ...handOff, 'Not Now');
+    if (pick === button) await this.switchTo(other.id);
+    else if (pick === handOff[0] && pick) await vscode.commands.executeCommand('kafgir.handoff', low.profile.provider);
   }
 }
