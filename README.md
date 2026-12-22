@@ -37,6 +37,15 @@ Kafgir picks up the accounts your tools are signed in to. To add another, choose
 
 Everything else is in the Command Palette under `Kafgir`, and in the settings under `kafgir`.
 
+## On Windows
+
+Everything works except for a few limits:
+
+- Live Claude usage needs [Git for Windows](https://git-scm.com/download/win).
+- AntiGravity activity, skills and handoff need [`sqlite3`](https://sqlite.org/download.html) on your `PATH`.
+- Limits of AntiGravity accounts you aren't signed in to can't be refreshed. This only works on macOS.
+- Alerts about finished turns appear in the editor, not as system notifications.
+
 ## How switching works
 
 Kafgir keeps a copy of the login each tool creates when you sign in. To switch, it saves the current login, puts the other one in its place, checks that it belongs to the right account, and restarts extensions so the tool loads it.
@@ -60,7 +69,7 @@ These are the tools' own formats, not public APIs, so an update to a tool can br
 
 ```bash
 npm run watch      # rebuild on change
-npm test           # type checks and tests (the keychain tests only run on macOS)
+npm test           # type checks and tests (some only run on macOS or Windows)
 npm run preview    # the views in a browser, with made-up accounts
 ```
 

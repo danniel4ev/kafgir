@@ -9,6 +9,11 @@ import { adapters } from '../src/services/auth/adapters';
 
 const SERVICE = 'Claude Code-credentials';
 const user = process.env.USER || os.userInfo().username;
+/** Where Claude Code keeps its login: the keychain on macOS, a file elsewhere. */
+const claudeFile = file('.claude', '.credentials.json');
+const claudeStore = process.platform === 'darwin'
+  ? { set: (v: string) => kc.set(SERVICE, user, v), get: () => kc.get(SERVICE, user)! }
+  : { set: (v: string) => put(claudeFile, v), get: () => fs.readFileSync(claudeFile, 'utf8') };
 const realFetch = globalThis.fetch;
 beforeEach(reset);
 afterEach(() => void (globalThis.fetch = realFetch));
@@ -18,7 +23,7 @@ after(cleanup);
 function signInClaude(email: string): void {
   const shared = { mcpOAuth: { s: { accessToken: 'mcp' } }, keychainOverflow: { slot: 'a', key: 'k' } };
   const claudeAiOauth = { accessToken: `at-${email}`, refreshToken: `rt-${email}`, expiresAt: Date.now() + 3_600_000, subscriptionType: 'pro' };
-  kc.set(SERVICE, user, JSON.stringify({ ...shared, claudeAiOauth }));
+  claudeStore.set(JSON.stringify({ ...shared, claudeAiOauth }));
   put(file('.claude.json'), JSON.stringify({ keep: 1, oauthAccount: { emailAddress: email } }));
 }
 function signInCodex(email: string): void {
@@ -52,7 +57,7 @@ test('claude: switching keeps MCP logins, the keychain overflow pointer and othe
   const a = (await adapters.claude.readLive())!;
   signInClaude('b@x.com');
   await adapters.claude.writeLive(a);
-  const store = JSON.parse(kc.get(SERVICE, user)!);
+  const store = JSON.parse(claudeStore.get());
   assert.equal(store.claudeAiOauth.refreshToken, 'rt-a@x.com');
   assert.equal(store.mcpOAuth.s.accessToken, 'mcp');
   assert.deepEqual(store.keychainOverflow, { slot: 'a', key: 'k' });

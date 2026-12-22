@@ -61,7 +61,7 @@ test('codex: a thread resumed from an old day folder is seen, and stops with its
   assert.equal((await scan()).openai.busySessions, 0);
 });
 
-test('antigravity: working until the agent answers without calling a tool', async () => {
+test('antigravity: working until the agent answers without calling a tool', { skip: spawnSync('sqlite3', ['-version']).status !== 0 }, async () => {
   const db = file('.gemini', 'antigravity', 'conversations', 'c.db');
   put(db, '');
   const step = (idx: number, type: number, status: number, payload = '') => {

@@ -335,6 +335,9 @@ const SKILL_PATH = /([^\s"'`\\(]*\/([A-Za-z0-9_.:-]+)\/SKILL\.md)/g;
 /** Commands that print a file. Listing or searching for SKILL.md files is not a use. */
 const READ_CMD = /(?:^|[\s"'`(])(cat|sed|head|tail|nl|less|more|bat|awk|Get-Content|gc|type)\s[^\n;|&]*$/;
 const SEGMENT_BREAK = /\\n|\n|&&|\|\||;|\|/;
+/** Windows paths with forward slashes, so "\new" isn't taken for a line break. Backslashes are doubled inside JSON. */
+const withSlashes = (text: string) =>
+  text.replace(/\\{2,}/g, '/').replace(/\b[A-Za-z]:\\[^\s"'`|;&]*SKILL\.md/g, (p) => p.replace(/\\/g, '/'));
 
 export function parseCodexLine(line: string, s: LogState): void {
   const isTurn = line.includes('"task_started"') || line.includes('"task_complete"') || line.includes('"turn_aborted"');
@@ -364,7 +367,7 @@ export function parseCodexLine(line: string, s: LogState): void {
   const input = codexToolInput(p);
   if (!input) return;
   const readsAnyPath = /read|view|open/i.test(String(p.name ?? ''));
-  for (const seg of input.split(SEGMENT_BREAK)) {
+  for (const seg of withSlashes(input).split(SEGMENT_BREAK)) {
     for (const m of seg.matchAll(SKILL_PATH)) {
       if (readsAnyPath || READ_CMD.test(seg.slice(0, m.index))) addLoad(s, m[2], at, originOf(m[1]));
     }
@@ -450,7 +453,7 @@ async function readAgyConversation(file: string, mtime: number): Promise<{ loads
       continue;
     }
     const buf = Buffer.from(hex.trim(), 'hex');
-    const m = /"AbsolutePath":"([^"]*\/([^/"]+)\/SKILL\.md)"/.exec(buf.toString('latin1'));
+    const m = /"AbsolutePath":"([^"]*\/([^/"]+)\/SKILL\.md)"/.exec(withSlashes(buf.toString('latin1')));
     if (m) addLoad(s, m[2], agyStepTime(buf) ?? mtime, originOf(m[1]));
   }
   return { loads: out, turnOpen };
@@ -556,7 +559,8 @@ function finish(sessions: Tracked[], lastUsed: SkillReport['lastUsed'], note?: s
   };
 }
 
-function originOf(p: string): LiveSkill['origin'] {
+function originOf(file: string): LiveSkill['origin'] {
+  const p = file.replace(/\\/g, '/');
   if (/\/builtin\//.test(p)) return 'builtin';
   if (/\/plugins?\//.test(p)) return 'plugin';
   if (!p.startsWith('/') && !/^[A-Za-z]:/.test(p) && !p.startsWith('~')) return 'project';
