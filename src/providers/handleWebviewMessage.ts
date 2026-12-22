@@ -1,9 +1,12 @@
 import * as vscode from 'vscode';
 import { AccountManager } from '../services/AccountManager';
 import { QuotaTracker } from '../services/QuotaTracker';
+import { UsageLedger } from '../services/UsageLedger';
 import { AIProvider, ExtensionMessage, WebviewMessage } from '../types';
 
 const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];
+/** Read on demand, and shared so the sidebar and dashboard don't each parse the logs. */
+const usageLedger = new UsageLedger();
 const isProvider = (v: unknown): v is AIProvider => PROVIDERS.includes(v as AIProvider);
 
 /** Shared by the sidebar view and the full dashboard panel. */
@@ -109,9 +112,8 @@ export async function handleWebviewMessage(
       }
       break;
 
-    case 'simulateTokenBurn':
-      accountManager.simulateTokenBurn(msg.payload?.provider, msg.payload?.amount || 45000);
-      sendTelemetry();
+    case 'loadUsage':
+      post({ type: 'usageReport', payload: await usageLedger.report() });
       break;
 
     case 'toggleSound':

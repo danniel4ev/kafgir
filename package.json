@@ -208,7 +208,35 @@
             "minimal"
           ],
           "default": "adaptive",
-          "description": "Flame animation intensity style."
+          "description": "How lively the bubbles in the quota cards are. 'minimal' keeps them still."
+        },
+        "kafgir.lowQuotaAlert": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90,
+          "default": 15,
+          "description": "Warn when the signed-in account has this percent or less of a limit left, and offer to switch to an account with more. 0 turns it off."
+        },
+        "kafgir.agentNotifications": {
+          "type": "string",
+          "enum": [
+            "away",
+            "always",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Only while VS Code isn't the app you're in",
+            "Also while you're in VS Code",
+            "Never"
+          ],
+          "default": "away",
+          "description": "Tell you when an agent finishes a long turn, or (Claude Code) needs your approval or an answer."
+        },
+        "kafgir.agentNotificationsMinSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "default": 60,
+          "description": "Only announce finished turns that took at least this many seconds."
         },
         "kafgir.companionsMode": {
           "type": "string",
@@ -276,12 +304,17 @@
     "vscode:prepublish": "npm run build",
     "build": "node esbuild.config.js",
     "watch": "node esbuild.config.js --watch",
-    "test": "tsc --noEmit -p . && node test/run.js",
+    "typecheck": "tsc --noEmit -p . && tsc -p tsconfig.client.json",
+    "test": "npm run typecheck && node test/run.js",
     "compile": "tsc -p ./ --outDir out",
     "preview": "node preview-server.js",
     "package": "npx @vscode/vsce package --no-dependencies"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource-variable/vazirmatn": "^5.3.1",
     "@types/node": "^24.0.0",
     "@types/vscode": "^1.85.0",
     "esbuild": "^0.28.2",

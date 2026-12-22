@@ -5,6 +5,9 @@ import { AccountManager, PROVIDER_LABEL } from './services/AccountManager';
 import { QuotaTracker } from './services/QuotaTracker';
 import { SkillTracker } from './services/SkillTracker';
 import { CompanionController } from './services/CompanionController';
+import { Claims } from './services/Claims';
+import { QuotaAlerts } from './services/QuotaAlerts';
+import { TurnNotifier } from './services/TurnNotifier';
 import * as claudeStatusLine from './services/auth/claudeStatusLine';
 import { StatusBarManager } from './services/StatusBarManager';
 import { KafgirViewProvider } from './providers/KafgirViewProvider';
@@ -13,6 +16,8 @@ import { KafgirPanel } from './providers/KafgirPanel';
 
 export async function activate(context: vscode.ExtensionContext) {
   console.log('[Kafgir] Activating Kafgir (کفگیر) AI Quota & Account Switcher...');
+
+  const version: string = context.extension.packageJSON.version;
 
   // Initialize Core Services
   const accountManager = new AccountManager(context);
@@ -103,6 +108,39 @@ export async function activate(context: vscode.ExtensionContext) {
       });
   }
 
+  const switchTo = async (profileId: string): Promise<void> => {
+    const res = await accountManager.switchAccount(profileId);
+    if (res.success) {
+      vscode.window.showInformationMessage(`Kafgir: ${res.message}`);
+    } else if (res.requiresAuth && res.profile) {
+      const pick = await vscode.window.showWarningMessage(`Kafgir: ${res.message}`, 'Sign In');
+      if (pick === 'Sign In') {
+        await accountManager.beginAddAccount(res.profile.provider, { profileId: res.profile.id });
+      }
+    } else {
+      vscode.window.showErrorMessage(`Kafgir: ${res.message}`);
+    }
+  };
+
+  // Low-quota warnings, and word when an agent finishes or needs you.
+  const claims = new Claims(path.join(accountManager.getDataDir(), 'claims'));
+  claims.prune(14 * 24 * 3_600_000);
+  const quotaAlerts = new QuotaAlerts(claims, switchTo);
+  const turnNotifier = new TurnNotifier(claims);
+  context.subscriptions.push(
+    turnNotifier,
+    accountManager.onDidUpdate((state) => {
+      quotaAlerts.check(state);
+      turnNotifier.observe(state);
+    }),
+    vscode.window.onDidChangeWindowState((w) => {
+      if (w.focused) quotaAlerts.check(accountManager.getTelemetryState());
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('kafgir.fieryIntensity')) accountManager.refreshViews();
+    })
+  );
+
   const statusBarManager = new StatusBarManager(accountManager);
   context.subscriptions.push(statusBarManager);
 
@@ -112,7 +150,7 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(companionController);
 
   // Register Sidebar Webview Provider
-  const viewProvider = new KafgirViewProvider(context.extensionUri, accountManager, quotaTracker);
+  const viewProvider = new KafgirViewProvider(context.extensionUri, accountManager, quotaTracker, version);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(KafgirViewProvider.viewType, viewProvider)
   );
@@ -145,7 +183,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // Command: Open Full Command Center Tab
   context.subscriptions.push(
     vscode.commands.registerCommand('kafgir.openDashboard', () => {
-      KafgirPanel.createOrShow(context.extensionUri, accountManager, quotaTracker);
+      KafgirPanel.createOrShow(context.extensionUri, accountManager, quotaTracker, version);
     })
   );
 
@@ -265,17 +303,7 @@ export async function activate(context: vscode.ExtensionContext) {
       } else if (selected.profileId === 'action:refresh') {
         vscode.commands.executeCommand('kafgir.refreshQuotas');
       } else {
-        const res = await accountManager.switchAccount(selected.profileId);
-        if (res.success) {
-          vscode.window.showInformationMessage(`Kafgir: ${res.message}`);
-        } else if (res.requiresAuth && res.profile) {
-          const pick = await vscode.window.showWarningMessage(`Kafgir: ${res.message}`, 'Sign In');
-          if (pick === 'Sign In') {
-            await accountManager.beginAddAccount(res.profile.provider, { profileId: res.profile.id });
-          }
-        } else {
-          vscode.window.showErrorMessage(`Kafgir: ${res.message}`);
-        }
+        await switchTo(selected.profileId);
       }
     })
   );

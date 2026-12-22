@@ -12,3 +12,5 @@ DESIGN.md
 **/*.map
 test/**
 .impeccable/**
+.github/**
+tsconfig.client.json

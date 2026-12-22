@@ -46,10 +46,10 @@ export interface CompanionState {
 }
 
 export interface QuotaHistoryItem {
-  timestamp: number;
-  tokensUsed: number;
-  requestsCount: number;
-  costUsd?: number;
+  at: number;
+  /** Percent used of each window at that time. */
+  session?: number;
+  weekly?: number;
 }
 
 export interface LimitMetric {
@@ -147,7 +147,32 @@ export interface LiveSession {
   skills: LiveSkill[];
 }
 
+/** One open agent session, with or without skills. */
+export interface AgentTurn {
+  id: string;
+  label: string;
+  /** 'stalled': a turn was left open but nothing has happened for a while. */
+  state: 'working' | 'waiting' | 'stalled' | 'idle';
+  /** What it's waiting on, in the tool's own words (Claude Code only). */
+  waitingFor?: string;
+}
+
+export interface TokenCount {
+  /** Tokens the model produced. */
+  written: number;
+  /** Tokens sent to it, including cached ones. */
+  read: number;
+}
+
+export interface UsageReport {
+  /** Oldest first, one per calendar day. */
+  days: { date: string; openai: TokenCount; claude: TokenCount }[];
+  /** Most written first. */
+  projects: { name: string; openai: TokenCount; claude: TokenCount }[];
+}
+
 export interface SkillReport {
+  turns?: AgentTurn[];
   sessions: LiveSession[];
   /** Open sessions, including ones with no skills loaded. */
   openSessions: number;
@@ -175,7 +200,6 @@ export interface TelemetryState {
   lastUpdated: number;
   soundEnabled: boolean;
   fieryIntensity: 'adaptive' | 'hyper' | 'calm' | 'minimal';
-  autoSwapCli: boolean;
   isDevelopment?: boolean;
   pendingLogin?: PendingLoginInfo;
   skills?: Partial<Record<AIProvider, SkillReport>>;
@@ -204,9 +228,8 @@ export interface WebviewMessage {
     | 'openExternalUrl'
     | 'refreshQuotas'
     | 'scanAccounts'
-    | 'simulateTokenBurn'
     | 'toggleSound'
-    | 'toggleAutoSwapCli'
+    | 'loadUsage'
     | 'restartExtensionHost'
     | 'enableClaudeLiveUsage'
     | 'cycleCompanion'
@@ -220,6 +243,7 @@ export interface ExtensionMessage {
   type:
     | 'telemetryUpdate'
     | 'activityUpdate'
+    | 'usageReport'
     | 'switchSuccess'
     | 'switchError'
     | 'switchAuthRequired'

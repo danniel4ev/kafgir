@@ -239,25 +239,35 @@ function getRealSystemState() {
     activePresetId: 'preset-primary',
     lastUpdated: Date.now(),
     soundEnabled: true,
-    fieryIntensity: 'adaptive',
-    autoSwapCli: true
+    fieryIntensity: 'adaptive'
   };
 }
 
 function startServer() {
   const server = http.createServer((req, res) => {
-    if (req.url === '/' || req.url === '/index.html') {
+    if (['/', '/index.html', '/?sidebar'].includes(req.url)) {
       try {
         delete require.cache[require.resolve('./out/webview/getWebviewContent.js')];
         const { getWebviewContent } = require('./out/webview/getWebviewContent.js');
         const state = getRealSystemState();
-        const html = getWebviewContent(JSON.stringify(state), true);
+        const html = getWebviewContent(JSON.stringify(state), {
+          assets: { script: '/dashboard.js', style: '/dashboard.css', source: "'self'" },
+          version: require('./package.json').version,
+          standalone: true,
+          sidebar: req.url.includes('sidebar')
+        });
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(html);
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'text/plain' });
-        res.end(`Error: ${err.message}\nMake sure to run npm run compile first.`);
+        res.end(`Error: ${err.message}\nMake sure to run npm run compile and npm run build first.`);
       }
+    } else if (/^\/(dashboard\.(js|css)|fonts\/[\w-]+\.woff2)$/.test(req.url)) {
+      const type = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' }[req.url.split('.').pop()];
+      fs.readFile(path.join(__dirname, 'dist', 'webview', req.url), (err, body) => {
+        res.writeHead(err ? 404 : 200, { 'Content-Type': type });
+        res.end(err ? '' : body);
+      });
     } else {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('Not Found');

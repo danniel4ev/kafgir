@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { AccountManager } from './AccountManager';
-import { LiveSession, LiveSkill, SkillReport } from '../types';
+import { AgentTurn, LiveSession, LiveSkill, SkillReport } from '../types';
 import { run } from './auth/fsUtil';
 import { claudeAdapter } from './auth/adapters';
 
@@ -36,7 +36,12 @@ interface LogState {
   /** A turn has started and not finished yet. */
   turnOpen: boolean;
   label?: string;
+  /** Codex: started by another thread, which reports for it. */
+  isSubagent?: boolean;
 }
+
+/** A session plus what its turn is up to, before it's split into what the views need. */
+type Tracked = LiveSession & { turn: AgentTurn['state']; waitingFor?: string; quiet?: boolean };
 
 const newLog = (): LogState => ({ offset: 0, rest: '', loads: new Map(), lastPromptAt: 0, turnOpen: false });
 
@@ -87,7 +92,7 @@ export class SkillTracker {
   private async scanClaude(): Promise<SkillReport> {
     const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
     const registry = path.join(configDir, 'sessions');
-    const sessions: LiveSession[] = [];
+    const sessions: Tracked[] = [];
     const seen = new Set<string>();
 
     for (const f of safeReaddir(registry).filter((f) => f.endsWith('.json'))) {
@@ -103,9 +108,13 @@ export class SkillTracker {
         typeof info.status === 'string'
           ? info.status === 'busy'
           : log.turnOpen && Date.now() - wroteAt < TURN_QUIET_MS; // older versions don't record a status
-      sessions.push(
-        toSession(info.sessionId, folderName(info.cwd) || info.name || 'Claude session', busy, log, wroteAt || info.updatedAt || 0)
-      );
+      const label = folderName(info.cwd) || info.name || 'Claude session';
+      const waiting = info.status === 'waiting';
+      sessions.push({
+        ...toSession(info.sessionId, label, busy, log, wroteAt || info.updatedAt || 0),
+        turn: busy ? 'working' : waiting ? 'waiting' : 'idle',
+        waitingFor: waiting && typeof info.waitingFor === 'string' ? info.waitingFor : undefined
+      });
     }
     this.forgetLogs('claude:', seen);
 
@@ -136,7 +145,7 @@ export class SkillTracker {
       ...this.codexOlder.files.map((file) => ({ file, mtime: safeMtime(file) }))
     ].filter((f) => now - f.mtime < LOOKBACK_MS);
     const names = this.codexThreadNames(home);
-    const sessions: LiveSession[] = [];
+    const sessions: Tracked[] = [];
     const seen = new Set<string>();
     let lastUsed: SkillReport['lastUsed'];
 
@@ -148,7 +157,11 @@ export class SkillTracker {
       if (now - mtime > OPEN_FOR_MS) continue;
       const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(file)?.[1] ?? path.basename(file);
       const busy = log.turnOpen && now - mtime < TURN_QUIET_MS;
-      sessions.push(toSession(id, names.get(id) || log.label || 'Codex session', busy, log, mtime));
+      sessions.push({
+        ...toSession(id, names.get(id) || log.label || 'Codex session', busy, log, mtime),
+        turn: busy ? 'working' : log.turnOpen ? 'stalled' : 'idle',
+        quiet: log.isSubagent
+      });
     }
     this.forgetLogs('codex:', seen);
     return finish(sessions, lastUsed);
@@ -184,7 +197,7 @@ export class SkillTracker {
       return { sessions: [], openSessions: openCount, busySessions: busyOnlyCount, activeAt: Math.max(...files.map((f) => f.mtime)), note: 'Install sqlite3 to see AntiGravity skills' };
     }
 
-    const sessions: LiveSession[] = [];
+    const sessions: Tracked[] = [];
     const seen = new Set<string>();
     let lastUsed: SkillReport['lastUsed'];
     for (const { file, mtime } of files) {
@@ -200,7 +213,11 @@ export class SkillTracker {
         entry.turnOpen === undefined ? now - mtime < BUSY_FOR_MS : entry.turnOpen && now - mtime < TURN_QUIET_MS;
       const log: LogState = { ...newLog(), loads: entry.loads };
       const id = path.basename(file, '.db');
-      sessions.push(toSession(id, `Chat ${id.slice(0, 4)}`, busy, log, mtime));
+      sessions.push({
+        ...toSession(id, `Chat ${id.slice(0, 4)}`, busy, log, mtime),
+        // Without a readable step there's only "it went quiet", which isn't the same as done.
+        turn: busy ? 'working' : entry.turnOpen === false ? 'idle' : 'stalled'
+      });
     }
     for (const k of this.agy.keys()) if (!seen.has(k)) this.agy.delete(k);
     return finish(sessions, lastUsed);
@@ -313,6 +330,7 @@ function parseCodexLine(line: string, s: LogState): void {
 
   if (e.type === 'session_meta') {
     s.label = folderName(p.cwd);
+    s.isSubagent = Boolean(p.source?.subagent);
     return;
   }
   if (e.type === 'event_msg') {
@@ -467,13 +485,17 @@ function toSession(id: string, label: string, busy: boolean, log: LogState, last
   return { id, label, busy, lastActivity, skills };
 }
 
-function finish(sessions: LiveSession[], lastUsed: SkillReport['lastUsed'], note?: string): SkillReport {
+function finish(sessions: Tracked[], lastUsed: SkillReport['lastUsed'], note?: string): SkillReport {
   // Minute steps, so two sessions writing at once don't swap places on every poll.
   const minute = (s: LiveSession) => Math.floor(s.lastActivity / 60_000);
   sessions.sort((a, b) => Number(b.busy) - Number(a.busy) || minute(b) - minute(a) || a.id.localeCompare(b.id));
   const working = sessions.filter((s) => s.busy);
   return {
-    sessions: sessions.filter((s) => s.skills.length > 0),
+    sessions: sessions.filter((s) => s.skills.length > 0).map(({ turn, waitingFor, quiet, ...s }) => s),
+    turns: sessions
+      .filter((s) => !s.quiet)
+      .map((s) => ({ id: s.id, label: s.label, state: s.turn, waitingFor: s.waitingFor }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
     openSessions: sessions.length,
     busySessions: working.length,
     activeAt: working.length ? Math.max(...working.map((s) => s.lastActivity)) : undefined,

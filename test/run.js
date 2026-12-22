@@ -3,11 +3,12 @@ const esbuild = require('esbuild');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-if (process.platform !== 'darwin') {
-  console.error('These tests fake the macOS keychain tool, so they only run on macOS.');
-  process.exit(1);
-}
-const files = ['antigravity', 'claude-codex', 'inactive', 'companions', 'activity'].map((n) => path.join(__dirname, `${n}.test.ts`));
+const everywhere = ['companions', 'activity', 'security', 'features'];
+// These fake the macOS keychain tool, so they only run there.
+const macOnly = ['antigravity', 'claude-codex', 'inactive'];
+if (process.platform !== 'darwin') console.log(`Skipping on ${process.platform}: ${macOnly.join(', ')}`);
+const names = process.platform === 'darwin' ? [...macOnly, ...everywhere] : everywhere;
+const files = names.map((n) => path.join(__dirname, `${n}.test.ts`));
 const outdir = path.join(__dirname, '..', 'out', 'test');
 esbuild.buildSync({
   entryPoints: files,

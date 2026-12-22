@@ -122,14 +122,11 @@ describe('Kafgir Companions roster & sprites', () => {
   });
 
   it('generates the full-width Kafgir Stage bottom panel webview HTML', () => {
-    const html = getStageContent(JSON.stringify({ soundEnabled: true }));
+    const html = getStageContent(JSON.stringify({ soundEnabled: true }), { script: '', style: '', source: '' });
     assert.match(html, /id="stage-root"/);
     assert.match(html, /id="actors-layer"/);
     assert.match(html, /id="prop-coffee"/);
     assert.match(html, /id="prop-laptop"/);
     assert.match(html, /id="prop-server"/);
-    assert.match(html, /"claude-crab"/);
-    assert.match(html, /"codex-bot"/);
-    assert.match(html, /"agy-bird"/);
   });
 });

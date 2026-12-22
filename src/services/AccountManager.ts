@@ -17,6 +17,7 @@ import { adapters, AuthBundle, PROVIDERS } from './auth/adapters';
 import { CredentialVault } from './auth/CredentialVault';
 import { ensureDir, readJson, removeFile, shortHash, writeFileAtomic } from './auth/fsUtil';
 import { agyCurrentUser } from './auth/agyHub';
+import { withSample } from '../shared/forecast';
 
 const STATE_VERSION = 2;
 /** Background re-save of live logins, so refreshed tokens never go stale in the vault. */
@@ -773,7 +774,10 @@ export class AccountManager implements vscode.Disposable {
     if (typeof updates.name === 'string' && updates.name.trim()) profile.name = updates.name.trim();
     if (typeof updates.notes === 'string') profile.notes = updates.notes;
     if (typeof updates.colorAccent === 'string') profile.colorAccent = updates.colorAccent;
-    if (updates.quota) profile.quota = { ...profile.quota, ...updates.quota };
+    if (updates.quota) {
+      const quota = { ...profile.quota, ...updates.quota };
+      profile.quota = { ...quota, history: withSample(profile.quota?.history, quota) };
+    }
     this.saveState();
     return true;
   }
@@ -797,16 +801,6 @@ export class AccountManager implements vscode.Disposable {
       this.saveState();
       return { success: true, message: `Removed ${target.email} and its saved login.` };
     });
-  }
-
-  public simulateTokenBurn(provider: AIProvider, tokensToBurn = 45000): void {
-    const active = this.getActiveProfile(provider);
-    if (!active) return;
-    active.quota.tokensRemaining = Math.max(0, active.quota.tokensRemaining - tokensToBurn);
-    active.quota.requestsRemaining = Math.max(0, active.quota.requestsRemaining - 1);
-    const pct = (active.quota.tokensRemaining / active.quota.tokensLimit) * 100;
-    active.quota.status = pct < 25 ? 'critical' : pct < 55 ? 'warning' : 'healthy';
-    this.saveState();
   }
 
   private rebuildDefaultPresets(): void {
@@ -908,7 +902,6 @@ export class AccountManager implements vscode.Disposable {
       lastUpdated: Date.now(),
       soundEnabled: config.get<boolean>('soundEffects', true),
       fieryIntensity: config.get<'adaptive' | 'hyper' | 'calm' | 'minimal'>('fieryIntensity', 'adaptive'),
-      autoSwapCli: true,
       isDevelopment: this.context?.extensionMode === vscode.ExtensionMode.Development,
       pendingLogin,
       skills: this.skillReports,
@@ -972,6 +965,11 @@ export class AccountManager implements vscode.Disposable {
       }
     }
     this.saveState();
+  }
+
+  /** Kafgir's own folder, shared by every window. */
+  public getDataDir(): string {
+    return this.rootDir;
   }
 
   public getVaultRoot(): string {

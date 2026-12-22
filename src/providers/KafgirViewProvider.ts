@@ -4,6 +4,7 @@ import { QuotaTracker } from '../services/QuotaTracker';
 import { getWebviewContent } from '../webview/getWebviewContent';
 import { WebviewMessage } from '../types';
 import { handleWebviewMessage } from './handleWebviewMessage';
+import { pageAssets } from './pageAssets';
 
 export class KafgirViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'kafgir.view';
@@ -12,7 +13,8 @@ export class KafgirViewProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly _extensionUri: vscode.Uri,
     private readonly accountManager: AccountManager,
-    private readonly quotaTracker: QuotaTracker
+    private readonly quotaTracker: QuotaTracker,
+    private readonly version: string
   ) {
     this.accountManager.onDidUpdate((state) => {
       if (this._view) {
@@ -38,7 +40,11 @@ export class KafgirViewProvider implements vscode.WebviewViewProvider {
     };
 
     const state = this.accountManager.getTelemetryState();
-    webviewView.webview.html = getWebviewContent(JSON.stringify(state), false, true);
+    webviewView.webview.html = getWebviewContent(JSON.stringify(state), {
+      assets: pageAssets(webviewView.webview, this._extensionUri, 'dashboard'),
+      version: this.version,
+      sidebar: true
+    });
 
     webviewView.webview.onDidReceiveMessage(async (data: WebviewMessage) => {
       await this.handleMessage(data);

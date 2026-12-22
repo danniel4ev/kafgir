@@ -14,6 +14,7 @@ export class EventEmitter<T> {
 }
 const nothing = async () => undefined;
 export const window = {
+  state: { focused: true },
   showInformationMessage: nothing,
   showWarningMessage: nothing,
   showErrorMessage: nothing,

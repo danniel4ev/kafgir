@@ -4,6 +4,7 @@ import { QuotaTracker } from '../services/QuotaTracker';
 import { getWebviewContent } from '../webview/getWebviewContent';
 import { WebviewMessage } from '../types';
 import { handleWebviewMessage } from './handleWebviewMessage';
+import { pageAssets } from './pageAssets';
 
 export class KafgirPanel {
   public static currentPanel: KafgirPanel | undefined;
@@ -16,7 +17,8 @@ export class KafgirPanel {
   public static createOrShow(
     extensionUri: vscode.Uri,
     accountManager: AccountManager,
-    quotaTracker: QuotaTracker
+    quotaTracker: QuotaTracker,
+    version: string
   ): KafgirPanel {
     const column = vscode.window.activeTextEditor
       ? vscode.window.activeTextEditor.viewColumn
@@ -38,7 +40,7 @@ export class KafgirPanel {
       }
     );
 
-    KafgirPanel.currentPanel = new KafgirPanel(panel, extensionUri, accountManager, quotaTracker);
+    KafgirPanel.currentPanel = new KafgirPanel(panel, extensionUri, accountManager, quotaTracker, version);
     return KafgirPanel.currentPanel;
   }
 
@@ -46,7 +48,8 @@ export class KafgirPanel {
     panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
     private readonly accountManager: AccountManager,
-    private readonly quotaTracker: QuotaTracker
+    private readonly quotaTracker: QuotaTracker,
+    private readonly version: string
   ) {
     this._panel = panel;
     this._extensionUri = extensionUri;
@@ -79,7 +82,10 @@ export class KafgirPanel {
 
   private update(): void {
     const state = this.accountManager.getTelemetryState();
-    this._panel.webview.html = getWebviewContent(JSON.stringify(state), false);
+    this._panel.webview.html = getWebviewContent(JSON.stringify(state), {
+      assets: pageAssets(this._panel.webview, this._extensionUri, 'dashboard'),
+      version: this.version
+    });
   }
 
   public postMessage(message: { type: string; payload?: unknown }): void {

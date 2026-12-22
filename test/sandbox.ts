@@ -38,7 +38,8 @@ if (args[0] === 'delete-generic-password') fs.unlinkSync(path.join(dir, hit));
 script('ps', `try { process.stdout.write(require('fs').readFileSync(${JSON.stringify(path.join(HOME, 'ps.txt'))}, 'utf8')); } catch {}`);
 
 process.env.HOME = HOME;
-process.env.PATH = `${bin}:${process.env.PATH}`;
+process.env.USERPROFILE = HOME; // what os.homedir() reads on Windows
+process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
 delete process.env.CLAUDE_CONFIG_DIR;
 delete process.env.CODEX_HOME;
 if (os.homedir() !== HOME) throw new Error('sandbox HOME not in effect');

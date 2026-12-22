@@ -4,6 +4,7 @@ import { QuotaTracker } from '../services/QuotaTracker';
 import { getStageContent } from '../webview/getStageContent';
 import { WebviewMessage } from '../types';
 import { handleWebviewMessage } from './handleWebviewMessage';
+import { pageAssets } from './pageAssets';
 
 export class KafgirStageProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'kafgir.stage';
@@ -36,7 +37,10 @@ export class KafgirStageProvider implements vscode.WebviewViewProvider {
     };
 
     const state = this.accountManager.getTelemetryState();
-    webviewView.webview.html = getStageContent(JSON.stringify(state));
+    webviewView.webview.html = getStageContent(
+      JSON.stringify(state),
+      pageAssets(webviewView.webview, this._extensionUri, 'stage')
+    );
 
     webviewView.webview.onDidReceiveMessage(async (data: WebviewMessage) => {
       await handleWebviewMessage(
