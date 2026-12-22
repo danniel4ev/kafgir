@@ -1,7 +1,7 @@
 {
   "name": "kafgir",
   "displayName": "Kafgir (کفگیر): AI Quota & Account Switcher",
-  "description": "Real-time quota telemetry & 1-click account switching for GPT Codex, AntiGravity, and Claude Code with venom & fiery UI.",
+  "description": "See how much of your Codex, AntiGravity and Claude Code limits is left, and switch between accounts.",
   "version": "1.1.4",
   "publisher": "danniel4ev",
   "author": "Mahdi Yaghoubi",
@@ -16,7 +16,6 @@
   },
   "categories": [
     "AI",
-    "Programming Languages",
     "Other"
   ],
   "keywords": [
@@ -36,12 +35,26 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1d1612",
+    "theme": "dark"
+  },
   "contributes": {
+    "icons": {
+      "kafgir-skimmer": {
+        "description": "Kafgir rice skimmer",
+        "default": {
+          "fontPath": "media/kafgir-icons.woff",
+          "fontCharacter": "\\E001"
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {
           "id": "kafgir-sidebar",
-          "title": "Kafgir (کفگیر) Command Center",
+          "title": "Kafgir",
           "icon": "media/icon-activitybar.svg"
         }
       ],
@@ -58,7 +71,7 @@
         {
           "type": "webview",
           "id": "kafgir.view",
-          "name": "AI Quotas & Profiles"
+          "name": "Quotas and Accounts"
         }
       ],
       "kafgir-stage-panel": [
@@ -72,172 +85,118 @@
     "commands": [
       {
         "command": "kafgir.openDashboard",
-        "title": "Kafgir: Open Full Command Center",
+        "title": "Open Dashboard",
         "category": "Kafgir",
-        "icon": "$(flame)"
+        "icon": "$(kafgir-skimmer)"
       },
       {
         "command": "kafgir.switchAccount",
-        "title": "Kafgir: 1-Click Switch Account Profile",
+        "title": "Switch Account",
         "category": "Kafgir",
         "icon": "$(arrow-swap)"
       },
       {
         "command": "kafgir.scanAccounts",
-        "title": "Kafgir: Auto-Detect System Accounts",
+        "title": "Find Signed-In Accounts",
         "category": "Kafgir",
         "icon": "$(search)"
       },
       {
         "command": "kafgir.refreshQuotas",
-        "title": "Kafgir: Refresh Telemetry & Remaining Quotas",
+        "title": "Refresh Quotas",
         "category": "Kafgir",
         "icon": "$(refresh)"
       },
       {
         "command": "kafgir.addAccount",
-        "title": "Kafgir: Add New Account Profile",
+        "title": "Add Account",
         "category": "Kafgir",
         "icon": "$(add)"
       },
       {
         "command": "kafgir.quickSwitchPreset",
-        "title": "Kafgir: Quick Switch Global Preset (All-in-One)",
+        "title": "Switch All Tools at Once",
         "category": "Kafgir",
         "icon": "$(zap)"
       },
       {
         "command": "kafgir.restartExtensionHost",
-        "title": "Kafgir: Restart Extension Host (Hot-Reload AI Services)",
+        "title": "Restart Extensions",
         "category": "Kafgir",
         "icon": "$(sync)"
       },
       {
         "command": "kafgir.enableClaudeLiveUsage",
-        "title": "Kafgir: Enable Live Claude Usage (via Claude Code status line)",
+        "title": "Enable Live Claude Usage",
         "category": "Kafgir"
       },
       {
         "command": "kafgir.disableClaudeLiveUsage",
-        "title": "Kafgir: Disable Live Claude Usage",
+        "title": "Disable Live Claude Usage",
         "category": "Kafgir"
       },
       {
         "command": "kafgir.pickCompanion",
-        "title": "Kafgir: Pick Coding Companion",
+        "title": "Pick Companion",
         "category": "Kafgir",
         "icon": "$(smiley)"
       },
       {
         "command": "kafgir.cycleCompanion",
-        "title": "Kafgir: Cycle Next Companion",
+        "title": "Next Companion",
         "category": "Kafgir",
         "icon": "$(sparkle)"
       },
       {
         "command": "kafgir.openStage",
-        "title": "Kafgir: Open Companion Stage (Bottom Panel)",
+        "title": "Open Companion Stage",
         "category": "Kafgir",
         "icon": "$(play)"
       },
       {
         "command": "kafgir.recommendAccount",
-        "title": "Kafgir: Which Account Should I Use?",
+        "title": "Which Account Should I Use?",
         "category": "Kafgir",
         "icon": "$(star-full)"
       },
       {
         "command": "kafgir.openPlan",
-        "title": "Kafgir: Plan Around Limit Resets",
+        "title": "Plan Around Limit Resets",
         "category": "Kafgir",
         "icon": "$(calendar)"
       },
       {
         "command": "kafgir.handoff",
-        "title": "Kafgir: Hand Off a Task to Another Tool",
+        "title": "Hand Off a Task to Another Tool",
         "category": "Kafgir",
         "icon": "$(export)"
       },
       {
         "command": "kafgir.weeklyRecap",
-        "title": "Kafgir: Your Week with AI (Recap Card)",
+        "title": "Your Week with AI",
         "category": "Kafgir",
         "icon": "$(graph)"
       },
       {
         "command": "kafgir.pickOutfit",
-        "title": "Kafgir: Pick Companion Outfit",
+        "title": "Pick Companion Outfit",
         "category": "Kafgir",
         "icon": "$(jersey)"
       }
     ],
-    "menus": {
-      "commandPalette": [
-        {
-          "command": "kafgir.openDashboard"
-        },
-        {
-          "command": "kafgir.switchAccount"
-        },
-        {
-          "command": "kafgir.scanAccounts"
-        },
-        {
-          "command": "kafgir.refreshQuotas"
-        },
-        {
-          "command": "kafgir.addAccount"
-        },
-        {
-          "command": "kafgir.quickSwitchPreset"
-        },
-        {
-          "command": "kafgir.restartExtensionHost"
-        },
-        {
-          "command": "kafgir.enableClaudeLiveUsage"
-        },
-        {
-          "command": "kafgir.disableClaudeLiveUsage"
-        },
-        {
-          "command": "kafgir.pickCompanion"
-        },
-        {
-          "command": "kafgir.cycleCompanion"
-        },
-        {
-          "command": "kafgir.openStage"
-        },
-        {
-          "command": "kafgir.recommendAccount"
-        },
-        {
-          "command": "kafgir.openPlan"
-        },
-        {
-          "command": "kafgir.handoff"
-        },
-        {
-          "command": "kafgir.weeklyRecap"
-        },
-        {
-          "command": "kafgir.pickOutfit"
-        }
-      ]
-    },
     "configuration": {
-      "title": "Kafgir Settings",
+      "title": "Kafgir",
       "properties": {
         "kafgir.pollInterval": {
           "type": "number",
           "default": 60,
-          "description": "Polling interval in seconds for AI quota telemetry."
+          "description": "How often to read usage, in seconds.",
+          "minimum": 10
         },
         "kafgir.soundEffects": {
           "type": "boolean",
           "default": true,
-          "description": "Enable futuristic cybernetic audio feedback on clicks and account switches."
+          "description": "Play short sounds on clicks and account switches."
         },
         "kafgir.autoRestartExtensionHostOnSwitch": {
           "type": "boolean",
@@ -291,8 +250,14 @@
             "perches",
             "off"
           ],
+          "enumDescriptions": [
+            "On the Stage and the quota cards",
+            "Only on the Stage",
+            "Only on the quota cards",
+            "Nowhere"
+          ],
           "default": "all",
-          "description": "Where animated coding companions appear: both the bottom Kafgir Stage and busy card perches, Stage only, card perches only, or off."
+          "description": "Where companions appear."
         },
         "kafgir.companionCharacter": {
           "type": "string",
@@ -313,14 +278,14 @@
             "claude-crab"
           ],
           "default": "auto",
-          "description": "Active companion character, or 'auto' to rotate and feature cameos."
+          "description": "Which companion leads. 'auto' takes turns."
         },
         "kafgir.companionsMaxPets": {
           "type": "number",
           "minimum": 1,
           "maximum": 6,
           "default": 3,
-          "description": "Maximum number of roaming companions walking across the bottom Kafgir Stage."
+          "description": "How many companions walk the Stage at once."
         },
         "kafgir.companionsFrequency": {
           "type": "string",
@@ -330,17 +295,17 @@
             "lively"
           ],
           "default": "normal",
-          "description": "How often companions stroll, pop in for cameos, and animate status bar frames."
+          "description": "How often companions move about and visitors drop in."
         },
         "kafgir.companionsTypingReactive": {
           "type": "boolean",
           "default": true,
-          "description": "React to editor typing bursts (uses timestamps only — never reads or stores code) to wake and speed up companions."
+          "description": "Companions wake up and hurry while you type. Only the time of an edit is noted, never what you typed."
         },
         "kafgir.companionsSpeechBubbles": {
           "type": "boolean",
           "default": true,
-          "description": "Show short witty dev quips, agent-status callouts, and gentle late-night/break reminders."
+          "description": "Companions talk now and then, and remind you to take a break."
         }
       }
     }
@@ -349,10 +314,9 @@
     "vscode:prepublish": "npm run build",
     "build": "node esbuild.config.js",
     "watch": "node esbuild.config.js --watch",
-    "typecheck": "tsc --noEmit -p . && tsc -p tsconfig.client.json",
+    "typecheck": "tsc -p . && tsc -p tsconfig.client.json",
     "test": "npm run typecheck && node test/run.js",
-    "compile": "tsc -p ./ --outDir out",
-    "preview": "node preview-server.js",
+    "preview": "npm run build && node scripts/preview.js",
     "package": "npx @vscode/vsce package --no-dependencies"
   },
   "devDependencies": {

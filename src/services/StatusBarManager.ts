@@ -1,88 +1,67 @@
 import * as vscode from 'vscode';
+import { PROVIDER_LABEL, PROVIDERS } from '../shared/providers';
+import { AccountProfile, AIProvider, AppState, LimitMetric } from '../types';
 import { AccountManager } from './AccountManager';
-import { AccountProfile, LimitMetric, TelemetryState } from '../types';
 
-export class StatusBarManager {
-  private statusBarItem: vscode.StatusBarItem;
+const SHORT: Record<AIProvider, string> = { openai: 'C', gemini: 'A', claude: 'Cl' };
 
-  constructor(private accountManager: AccountManager) {
-    this.statusBarItem = vscode.window.createStatusBarItem(
-      vscode.StatusBarAlignment.Right,
-      100
-    );
-    this.statusBarItem.command = 'kafgir.switchAccount';
-    this.statusBarItem.tooltip = 'Kafgir (کفگیر): Click to 1-Click Switch AI Accounts or open Command Center';
+const known = (m?: LimitMetric): m is LimitMetric => Boolean(m && m.available !== false);
 
-    accountManager.onDidUpdate((state) => {
-      this.update(state);
-    });
+/** What's left of the signed-in accounts' limits. The bar shows the 5-hour window, the tooltip both. */
+export class StatusBarManager implements vscode.Disposable {
+  private readonly item: vscode.StatusBarItem;
+  private readonly subscription: vscode.Disposable;
 
-    this.update(accountManager.getTelemetryState());
-    this.statusBarItem.show();
+  constructor(accountManager: AccountManager) {
+    this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+    this.item.command = 'kafgir.switchAccount';
+    this.subscription = accountManager.onDidUpdate((state) => this.update(state));
+    this.update(accountManager.getAppState());
+    this.item.show();
   }
 
-  public update(state: TelemetryState): void {
-    const codex = state.profiles.find((p) => p.provider === 'openai' && p.isActive);
-    const agy = state.profiles.find((p) => p.provider === 'gemini' && p.isActive);
-    const claude = state.profiles.find((p) => p.provider === 'claude' && p.isActive);
+  private update(state: AppState): void {
+    const active = PROVIDERS.map((provider) => ({
+      provider,
+      profile: state.profiles.find((p) => p.provider === provider && p.isActive)
+    }));
 
-    // The bar always shows the 5-hour window; both windows are in the tooltip.
     // "—" means the plan has no 5-hour limit. Tools without real numbers are left out.
-    const fiveHour = (p?: AccountProfile): string | null => {
-      if (p?.quota?.source !== 'live') return null;
-      const m = p.quota.sessionLimit;
-      return m && m.available !== false ? `${m.remainingPercent}%` : '—';
-    };
-    const window = (name: string, m?: LimitMetric): string =>
-      m && m.available !== false ? `${name} \`${m.remainingPercent}%\` (${m.resetLabel})` : `${name} —`;
-    const both = (p?: AccountProfile): string =>
-      p?.quota?.source === 'live'
-        ? `${window('5h', p.quota.sessionLimit)} · ${window('Weekly', p.quota.weeklyLimit)}`
-        : 'no usage data';
+    const parts = active
+      .filter(({ profile }) => profile?.quota?.source === 'live')
+      .map(({ provider, profile }) => {
+        const m = profile!.quota.sessionLimit;
+        return `${SHORT[provider]}:${known(m) ? `${m.remainingPercent}%` : '—'}`;
+      });
+    this.item.text = ['$(kafgir-skimmer) Kafgir', parts.join(' | ')].join(' ').trim();
 
-    const codexPct = fiveHour(codex);
-    const agyPct = fiveHour(agy);
-    const claudePct = fiveHour(claude);
+    const statuses = active.map(({ profile }) => profile?.quota?.status);
+    this.item.backgroundColor = statuses.includes('critical')
+      ? new vscode.ThemeColor('statusBarItem.errorBackground')
+      : statuses.includes('warning')
+        ? new vscode.ThemeColor('statusBarItem.warningBackground')
+        : undefined;
 
-    let hasCritical = false;
-    let hasWarning = false;
-
-    [codex, agy, claude].forEach((p) => {
-      if (p?.quota?.status === 'critical') hasCritical = true;
-      if (p?.quota?.status === 'warning') hasWarning = true;
-    });
-
-    const fireIcon = hasCritical ? '$(flame)' : '$(zap)';
-    const parts: string[] = [];
-    if (codexPct !== null) parts.push(`C:${codexPct}`);
-    if (agyPct !== null) parts.push(`A:${agyPct}`);
-    if (claudePct !== null) parts.push(`Cl:${claudePct}`);
-
-    this.statusBarItem.text = `${fireIcon} Kafgir ${parts.length > 0 ? parts.join(' | ') : 'Connected'}`;
-
-    if (hasCritical) {
-      this.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-    } else if (hasWarning) {
-      this.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
-    } else {
-      this.statusBarItem.backgroundColor = undefined;
-    }
-
-    const codexName = codex ? `${codex.name} (${codex.email})` : 'Not linked';
-    const agyName = agy ? `${agy.name} (${agy.email})` : 'Not linked';
-    const claudeName = claude ? `${claude.name} (${claude.email})` : 'Not linked';
-
-    this.statusBarItem.tooltip = new vscode.MarkdownString(
-      `### 🔥 Kafgir (کفگیر) AI Command Center\n\n` +
-      `**Active Accounts & Quota Remaining:**\n` +
-      `- **GPT Codex**: ${both(codex)} — *${codexName}*\n` +
-      `- **AntiGravity**: ${both(agy)} — *${agyName}*\n` +
-      `- **Claude Code**: ${both(claude)} — *${claudeName}*\n\n` +
-      `*Click to switch accounts in 1-click or open full command center.*`
+    this.item.tooltip = new vscode.MarkdownString(
+      `**Kafgir: what’s left**\n\n` +
+        active.map(({ provider, profile }) => `- **${PROVIDER_LABEL[provider]}**: ${describe(profile)}`).join('\n') +
+        `\n\nClick to switch accounts.`
     );
   }
 
   public dispose(): void {
-    this.statusBarItem.dispose();
+    this.subscription.dispose();
+    this.item.dispose();
   }
+}
+
+function describe(profile?: AccountProfile): string {
+  if (!profile) return 'not signed in';
+  const window = (name: string, m?: LimitMetric) =>
+    known(m) ? `${name} \`${m.remainingPercent}%\` (${m.resetLabel})` : `${name} —`;
+  const limits =
+    profile.quota?.source === 'live'
+      ? `${window('5h', profile.quota.sessionLimit)} · ${window('Weekly', profile.quota.weeklyLimit)}`
+      : 'no usage data';
+  return `${limits}, *${profile.name} (${profile.email})*`;
 }

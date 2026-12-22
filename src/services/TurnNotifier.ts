@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
-import { duration, TOOL_NAME } from '../shared/forecast';
-import { AgentTurn, AIProvider, TelemetryState } from '../types';
+import { duration } from '../shared/forecast';
+import { TOOL_NAME } from '../shared/providers';
+import { AgentTurn, AIProvider, AppState } from '../types';
 import { run } from './auth/fsUtil';
 import { Claims } from './Claims';
 
@@ -17,7 +18,7 @@ export class TurnWatcher {
 
   constructor(private onEvent: (e: TurnEvent) => void, private settleMs = SETTLE_MS) {}
 
-  public observe(skills: TelemetryState['skills'], now = Date.now()): void {
+  public observe(skills: AppState['skills'], now = Date.now()): void {
     const open = new Set<string>();
     for (const [provider, report] of Object.entries(skills ?? {}) as [AIProvider, { turns?: AgentTurn[] }][]) {
       for (const turn of report?.turns ?? []) {
@@ -79,7 +80,7 @@ export class TurnNotifier implements vscode.Disposable {
   /** `onEvent` hears every event, whatever the notification settings. */
   constructor(private claims: Claims, private onEvent?: (e: TurnEvent) => void) {}
 
-  public observe(state: TelemetryState): void {
+  public observe(state: AppState): void {
     this.watcher.observe(state.skills);
   }
 

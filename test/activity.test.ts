@@ -6,7 +6,7 @@ import { spawnSync } from 'child_process';
 import { SkillTracker } from '../src/services/SkillTracker';
 import { AccountManager } from '../src/services/AccountManager';
 import { CompanionController } from '../src/services/CompanionController';
-import { SkillReport, TelemetryState } from '../src/types';
+import { SkillReport, AppState } from '../src/types';
 
 after(cleanup);
 beforeEach(reset);
@@ -111,9 +111,9 @@ test('companions publish the idle state as soon as the agent stops', async () =>
   const c = new CompanionController();
   const busy: string[] = [];
   c.onDidUpdate((s) => busy.push(s.busyProviders.join()));
-  const state = (b: boolean) => ({ profiles: [], skills: { claude: report(b, 1) } }) as unknown as TelemetryState;
+  const state = (b: boolean) => ({ profiles: [], skills: { claude: report(b, 1) } }) as unknown as AppState;
   for (const b of [true, true, false]) {
-    c.syncFromTelemetry(state(b));
+    c.sync(state(b));
     await Promise.resolve();
   }
   assert.deepEqual(busy, ['claude', '']);

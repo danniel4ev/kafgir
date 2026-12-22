@@ -1,5 +1,6 @@
-import type { TelemetryState, UsageReport } from '../../types';
+import type { AppState, UsageReport } from '../../types';
 import { currentStreak, levelOf, wornOutfit } from '../../shared/progress';
+import { SKIMMER } from '../logo';
 import { spriteRuns } from '../outfits';
 import { vscode } from './host';
 import { openModal } from './modal';
@@ -9,8 +10,9 @@ const W = 1080;
 const H = 1350;
 const EDGE = 84;
 const BODY = '"Atkinson Hyperlegible Next"';
-const INK = '#f8fafc';
-const DIM = '#94a3b8';
+const INK = '#f8efe1';
+const DIM = '#bfae99';
+const SAFFRON = '#f2a93b';
 const TOOLS = [
   { key: 'claude', name: 'Claude', color: '#d97757' },
   { key: 'openai', name: 'Codex', color: '#14a89a' }
@@ -20,10 +22,10 @@ const $ = (id: string) => document.getElementById(id);
 const dateOf = (iso: string) => new Date(iso + 'T00:00');
 const day = (iso: string, o: Intl.DateTimeFormatOptions) => dateOf(iso).toLocaleDateString('en', o);
 
-let current: () => TelemetryState;
+let current: () => AppState;
 let report: UsageReport | undefined;
 
-export function initRecap(state: () => TelemetryState): void {
+export function initRecap(state: () => AppState): void {
   current = state;
   $('btn-open-recap')?.addEventListener('click', openRecap);
   $('recap-hide-project')?.addEventListener('change', () => void draw());
@@ -78,11 +80,11 @@ async function draw(): Promise<void> {
     return c.measureText(t).width;
   };
 
-  c.fillStyle = '#0a0d14';
+  c.fillStyle = '#14100e';
   c.fillRect(0, 0, W, H);
   // The Stage's night sky.
   for (let i = 0; i < 46; i++) {
-    c.fillStyle = `rgba(248, 250, 252, ${0.12 + (i % 5) * 0.06})`;
+    c.fillStyle = `rgba(255, 233, 204, ${0.12 + (i % 5) * 0.06})`;
     const size = i % 6 ? 4 : 7;
     const [x, y] = [Math.round(((i * 397) % W) / 4) * 4, Math.round(((i * 211) % 560) / 4) * 4];
     if (x > 780 || y < 80) c.fillRect(x, y, size, size); // clear of the headline
@@ -113,7 +115,7 @@ async function draw(): Promise<void> {
     if (d === busiest) text(compact(most), middle, y - 18, `600 28px ${BODY}`, INK, 'center');
     text(day(d.date, { weekday: 'short' }), middle, base + 46, `500 28px ${BODY}`, d === busiest ? INK : DIM, 'center');
   });
-  c.fillStyle = 'rgba(255, 255, 255, 0.18)';
+  c.fillStyle = 'rgba(255, 233, 204, 0.2)';
   c.fillRect(EDGE, base, W - EDGE * 2, 2);
   let x = EDGE;
   for (const t of TOOLS.filter((t) => days.some((d) => d[t.key].written))) {
@@ -130,9 +132,9 @@ async function draw(): Promise<void> {
 
   // The lead companion, on the ground, with what it has earned.
   const ground = 1252;
-  c.fillStyle = '#121826';
+  c.fillStyle = '#2a1f18';
   c.fillRect(0, ground, W, H - ground);
-  c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  c.fillStyle = '#c97f4f';
   c.fillRect(0, ground, W, 3);
   const companions = current().companions;
   const growth = companions?.growth;
@@ -145,7 +147,13 @@ async function draw(): Promise<void> {
     const streak = currentStreak(growth);
     text(`Level ${levelOf(growth.xp).level}${streak > 1 ? `, ${streak} days in a row` : ''}`, EDGE, ground - 28, `600 32px ${BODY}`, INK, 'left', 560);
   }
-  text('Made with Kafgir from Claude Code and Codex logs', EDGE, ground + 60, `500 26px ${BODY}`, DIM);
+  c.save();
+  c.translate(EDGE, ground + 30);
+  c.scale(1.75, 1.75);
+  c.fillStyle = SAFFRON;
+  c.fill(new Path2D(SKIMMER));
+  c.restore();
+  text('Made with Kafgir from Claude Code and Codex logs', EDGE + 56, ground + 60, `500 26px ${BODY}`, DIM);
 
   canvas.setAttribute(
     'aria-label',

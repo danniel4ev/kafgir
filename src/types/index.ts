@@ -49,8 +49,6 @@ export interface CompanionState {
   settings: CompanionSettings;
   activeCharacter: CompanionId;
   mood: CompanionMood;
-  /** Normalized 0..1 burst rate derived strictly from edit timestamps (never content). */
-  typingRate: number;
   isLateNight: boolean;
   sessionMinutes: number;
   wellnessTick: number;
@@ -70,39 +68,28 @@ export interface QuotaHistoryItem {
 }
 
 export interface LimitMetric {
-  name: string; // "Session (5hr)" or "Hourly / 5-Hour"
-  remainingPercent: number; // e.g. 94 or 100
-  usedPercent: number; // e.g. 6 or 0
-  resetLabel: string; // e.g. "Resets in 3h" or "2:55 PM" or "Nov 1"
-  resetsAt?: string; // ISO string e.g. "2026-10-25T10:19:59Z"
+  name: string;
+  remainingPercent: number;
+  usedPercent: number;
+  /** "Resets in 3h 12m" */
+  resetLabel: string;
   resetTimestamp?: number;
   /** False when the tool doesn't expose this number; the UI shows "no data" instead of a guess. */
   available?: boolean;
 }
 
 export interface ProviderQuota {
-  // 2 Types of Usage required by user:
-  sessionLimit: LimitMetric; // Hourly / 5-Hour Session Quota
-  weeklyLimit: LimitMetric; // Weekly 7-Day Quota
-
-  // Remaining Quota & Plan details:
-  planName: string; // e.g. "Google AI Pro", "Claude pro", "ChatGPT Plus / Team"
-  remainingQuotaLabel?: string;
-  extraUsageInfo?: string; // e.g. "Gemini: 100% • Claude/GPT: 100%"
-
-  // Legacy / supplemental telemetry:
-  requestsLimit: number;
-  requestsRemaining: number;
-  tokensLimit: number;
-  tokensRemaining: number;
-  creditBalanceUsd?: number;
-  creditTotalUsd?: number;
-  resetTimeRemaining: string; // e.g. "3h 42m" or "52s"
-  resetTimestamp: number;
+  /** The 5-hour window. */
+  sessionLimit: LimitMetric;
+  /** The 7-day window. */
+  weeklyLimit: LimitMetric;
+  /** "Google AI Pro", "ChatGPT Plus" */
+  planName: string;
+  /** More about these numbers, or why there are none. */
+  extraUsageInfo?: string;
   history: QuotaHistoryItem[];
   status: 'healthy' | 'warning' | 'critical';
-  tierName: string;
-  /** 'live' = read from the tool's own cache; 'none' = no real data available. */
+  /** 'live' = numbers from the tool or its provider; 'none' = nothing to show. */
   source?: 'live' | 'none';
   updatedAt?: number;
   /** True when the numbers are a last-known reading rather than a fresh one. */
@@ -119,15 +106,11 @@ export interface AccountProfile {
   provider: AIProvider;
   email: string;
   tier: string;
-  avatarSeed: string;
   isActive: boolean;
-  colorAccent?: string;
   /** True when a login for this account is saved in the vault (or is the live one). */
   hasLogin: boolean;
   loginSavedAt?: number;
   quota: ProviderQuota;
-  notes?: string;
-  lastUsedTimestamp: number;
   /** When Kafgir last switched this account in; older usage data belongs to another account. */
   activeSince?: number;
 }
@@ -136,12 +119,7 @@ export interface GlobalPreset {
   id: string;
   name: string;
   description: string;
-  icon: string;
-  profileIds: {
-    openai: string;
-    gemini: string;
-    claude: string;
-  };
+  profileIds: Record<AIProvider, string>;
 }
 
 export interface LiveSkill {
@@ -191,6 +169,7 @@ export interface UsageReport {
   /** The last 7 days, for the recap. */
   week: { projects: ProjectUsage[]; skills: { name: string; uses: number }[] };
 }
+
 export interface ProjectUsage {
   name: string;
   openai: TokenCount;
@@ -219,11 +198,8 @@ export interface ProviderActivity {
 }
 export type ActivityState = Partial<Record<AIProvider, ProviderActivity>>;
 
-export interface TelemetryState {
+export interface AppState {
   profiles: AccountProfile[];
-  globalPresets: GlobalPreset[];
-  activePresetId?: string;
-  lastUpdated: number;
   soundEnabled: boolean;
   fieryIntensity: 'adaptive' | 'hyper' | 'calm' | 'minimal';
   isDevelopment?: boolean;
@@ -232,7 +208,6 @@ export interface TelemetryState {
   activity?: ActivityState;
   /** Kafgir's status-line script is feeding it Claude Code's live usage limits. */
   claudeLiveUsage?: boolean;
-  /** Live state for animated coding companions in webviews & status bar. */
   companions?: CompanionState;
 }
 
@@ -245,13 +220,10 @@ export interface WebviewMessage {
   type:
     | 'ready'
     | 'switchAccount'
-    | 'switchPreset'
     | 'addAccount'
     | 'signIn'
     | 'cancelLogin'
-    | 'updateProfile'
     | 'deleteProfile'
-    | 'openExternalUrl'
     | 'refreshQuotas'
     | 'scanAccounts'
     | 'toggleSound'
@@ -261,7 +233,6 @@ export interface WebviewMessage {
     | 'cycleCompanion'
     | 'pickCompanion'
     | 'companionInteract'
-    | 'openStage'
     | 'openProject'
     | 'handoff'
     | 'saveRecap'
@@ -271,16 +242,13 @@ export interface WebviewMessage {
 
 export interface ExtensionMessage {
   type:
-    | 'telemetryUpdate'
+    | 'stateUpdate'
     | 'activityUpdate'
     | 'usageReport'
     | 'switchSuccess'
     | 'switchError'
-    | 'switchAuthRequired'
-    | 'openManageProfiles'
     | 'openPlan'
     | 'openRecap'
-    | 'quotaRefreshed'
     | 'scanSuccess'
     | 'notification'
     | 'companionEvent';

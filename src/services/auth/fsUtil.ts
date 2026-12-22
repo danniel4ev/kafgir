@@ -139,6 +139,8 @@ export function run(cmd: string, args: string[], input?: string, timeoutMs = 100
       clearTimeout(timer);
       done({ code: code ?? -1, stdout, stderr });
     });
+    // A program that exits before reading its input breaks the pipe; its exit code tells the story.
+    child.stdin.on('error', () => undefined);
     child.stdin.end(input ?? '');
   });
 }

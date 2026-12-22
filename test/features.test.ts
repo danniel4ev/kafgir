@@ -11,6 +11,7 @@ import { UsageLedger } from '../src/services/UsageLedger';
 import { keyringDelete, keyringGet, keyringSet } from '../src/services/auth/keyring';
 import { AccountProfile, AgentTurn, ProviderQuota, QuotaHistoryItem } from '../src/types';
 import * as vscodeStub from './stubs/vscode';
+import { run } from '../src/services/auth/fsUtil';
 
 after(cleanup);
 beforeEach(reset);
@@ -23,7 +24,7 @@ const metric = (used: number, resetsIn = 180 * MIN) => ({
 const quota = (session: number, history: QuotaHistoryItem[] = [], weekly = 10): ProviderQuota =>
   ({ source: 'live', updatedAt: NOW, sessionLimit: metric(session), weeklyLimit: metric(weekly, 5 * 24 * 60 * MIN), history }) as any;
 
-// ───── forecast ─────
+// --- forecast ---
 
 test('forecast: projects the recent pace, and says whether the reset comes first', () => {
   const steady = [60, 40, 20].map((m, i) => ({ at: NOW - m * MIN, session: 20 + i * 10 })); // 30 points in an hour
@@ -60,7 +61,7 @@ test('durations read naturally', () => {
   assert.deepEqual([20_000, 48 * MIN, 130 * MIN, 24 * 60 * MIN, 72 * 60 * MIN].map(duration), ['1 min', '48 min', '2h 10m', '24h', '3 days']);
 });
 
-// ───── low-quota alert ─────
+// --- low-quota alert ---
 
 const account = (id: string, used: number, over: Partial<AccountProfile> = {}): AccountProfile =>
   ({ id, name: id, provider: 'claude', email: `${id}@x.y`, isActive: false, hasLogin: true, quota: quota(used), ...over }) as any;
@@ -116,7 +117,7 @@ test('claims: one window wins, for as long as asked', () => {
   assert.deepEqual([a.takeFor('x', 1000, 5000), b.takeFor('x', 1000, 5999), b.takeFor('x', 1000, 6001), b.takeFor('x', 1000, 8000)], [true, false, false, true]);
 });
 
-// ───── agent finished / waiting ─────
+// --- agent finished / waiting ---
 
 test('turns: announces finished and waiting, ignores blips and abandoned turns', async () => {
   const events: TurnEvent[] = [];
@@ -148,7 +149,7 @@ test('turns: announces finished and waiting, ignores blips and abandoned turns',
   w.dispose();
 });
 
-// ───── usage ─────
+// --- usage ---
 
 const line = (o: object) => JSON.stringify(o) + '\n';
 const today = () => new Date().toISOString();
@@ -194,7 +195,7 @@ test('usage: a Codex subagent log replaying its parent is not counted twice', as
   assert.equal((await new UsageLedger().report()).days.at(-1)!.openai.written, 157);
 });
 
-// ───── logins on Linux ─────
+// --- logins on Linux ---
 
 test('keyring: saves, reads and removes a login through secret-tool', { skip: process.platform === 'win32' }, async () => {
   const store = file('.kafgir', 'fake-secrets');
@@ -219,4 +220,9 @@ else if (fs.existsSync(f)) process.stdout.write(fs.readFileSync(f)); else proces
   } finally {
     Object.defineProperty(process, 'platform', real);
   }
+});
+
+test('run: a program that never reads its input is not an error', async () => {
+  const res = await run(process.execPath, ['-e', 'process.exit(3)'], 'x'.repeat(5_000_000));
+  assert.equal(res.code, 3);
 });

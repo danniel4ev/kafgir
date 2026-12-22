@@ -90,7 +90,7 @@ export class SkillTracker {
     this.accountManager.setSkillReports({ claude, openai, gemini });
   }
 
-  // ───────────────────────── Claude Code ─────────────────────────
+  // --- Claude Code ---
 
   private async scanClaude(): Promise<SkillReport> {
     const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -130,7 +130,7 @@ export class SkillTracker {
     return finish(sessions, lastUsed);
   }
 
-  // ───────────────────────── Codex ─────────────────────────
+  // --- Codex ---
 
   private async scanCodex(): Promise<SkillReport> {
     const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -186,7 +186,7 @@ export class SkillTracker {
     return names;
   }
 
-  // ───────────────────────── AntiGravity ─────────────────────────
+  // --- AntiGravity ---
 
   private async scanAntigravity(): Promise<SkillReport> {
     const dirs = ['antigravity-ide', 'antigravity'].map((d) => path.join(os.homedir(), '.gemini', d, 'conversations'));
@@ -240,7 +240,7 @@ export class SkillTracker {
     return this.agyIndex.chats;
   }
 
-  // ───────────────────────── incremental log reading ─────────────────────────
+  // --- incremental log reading ---
 
   /** Reads only what was appended since last time and feeds complete lines to `parse`. */
   private async readLog(file: string, parse: (line: string, s: LogState) => void): Promise<(LogState & { mtime: number }) | undefined> {
@@ -282,7 +282,7 @@ export class SkillTracker {
   }
 }
 
-// ───────────────────────── Claude transcript parsing ─────────────────────────
+// --- Claude transcript parsing ---
 
 const SKILL_BASE = /Base directory for this skill:\s*(\S+)/;
 
@@ -329,7 +329,7 @@ function parseClaudeLine(line: string, s: LogState): void {
   }
 }
 
-// ───────────────────────── Codex log parsing ─────────────────────────
+// --- Codex log parsing ---
 
 const SKILL_PATH = /([^\s"'`\\(]*\/([A-Za-z0-9_.:-]+)\/SKILL\.md)/g;
 /** Commands that print a file. Listing or searching for SKILL.md files is not a use. */
@@ -378,7 +378,7 @@ function codexToolInput(p: any): string | undefined {
   return undefined;
 }
 
-// ───────────────────────── AntiGravity parsing ─────────────────────────
+// --- AntiGravity parsing ---
 
 let sqliteAvailable: boolean | undefined;
 export async function hasSqlite(): Promise<boolean> {
@@ -516,7 +516,7 @@ function agyStepTime(buf: Buffer): number | undefined {
   return ms > Date.UTC(2023, 0) && ms < Date.now() + 86_400_000 ? ms : undefined;
 }
 
-// ───────────────────────── helpers ─────────────────────────
+// --- helpers ---
 
 function addLoad(s: LogState, name: string | undefined, at: number, origin: LiveSkill['origin']): void {
   if (!name) return;

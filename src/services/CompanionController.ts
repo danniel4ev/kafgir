@@ -8,16 +8,18 @@ import {
   CompanionSettings,
   CompanionState,
   Growth,
-  TelemetryState
+  AppState
 } from '../types';
 import {
   COMPANION_IDS,
   COMPANION_ROSTER,
+  CompanionMeta,
   isCompanionId,
   nextCompanionId,
   pickCharacterForContext
 } from '../webview/companions';
 import { currentStreak, isUnlocked, levelOf, OUTFITS, unlockText, wornOutfit } from '../shared/progress';
+import { PROVIDERS, TOOL_NAME } from '../shared/providers';
 import { CompanionProgress } from './CompanionProgress';
 import { TurnEvent } from './TurnNotifier';
 
@@ -26,6 +28,12 @@ export const FROZEN_IDLE_MS = 10 * 60_000;
 export const TYPING_BURST_WINDOW_MS = 12_000;
 export const CELEBRATE_DURATION_MS = 5_000;
 export const WELLNESS_INTERVAL_MINUTES = 90;
+const MODE_LABEL: Record<CompanionMode, string> = {
+  all: 'On the Stage and the quota cards',
+  stage: 'Only on the Stage',
+  perches: 'Only on the quota cards',
+  off: 'Nowhere'
+};
 const HEALTH_TICK_MS = 15_000;
 const AUTO_ROTATE_MS = 10 * 60_000;
 
@@ -97,21 +105,19 @@ function buildStatusText(
   lastSwitchProvider?: AIProvider
 ): string {
   if (mood === 'celebrate') {
-    const who = lastSwitchProvider ? lastSwitchProvider.toUpperCase() : 'Account';
-    return `${who} switched!`;
+    return `${lastSwitchProvider ? TOOL_NAME[lastSwitchProvider] : 'Account'} switched!`;
   }
   if (mood === 'typing') return 'Typing fast!';
-  if (mood === 'frozen') return 'Deep nap (idle)';
-  if (mood === 'sleepy') return 'Sleepy... zZ';
-  if (mood === 'critical' || quotaAlert === 'critical') return 'Quota critical!';
+  if (mood === 'frozen') return 'Fast asleep';
+  if (mood === 'sleepy') return 'Sleepy';
+  if (mood === 'critical' || quotaAlert === 'critical') return 'Quota nearly gone';
   if (mood === 'warning' || quotaAlert === 'warning') return 'Quota running low';
   if (busyProviders.length > 0) {
-    const label =
-      busyProviders[0] === 'openai' ? 'Codex' : busyProviders[0] === 'gemini' ? 'AntiGravity' : 'Claude';
+    const label = TOOL_NAME[busyProviders[0]];
     return busyProviders.length > 1 ? `${label} +${busyProviders.length - 1} working!` : `${label} is working!`;
   }
-  if (isLateNight) return 'Late-night coding mode';
-  return 'Chilling & ready';
+  if (isLateNight) return 'Up late';
+  return 'Ready';
 }
 
 export class CompanionController implements vscode.Disposable {
@@ -146,13 +152,13 @@ export class CompanionController implements vscode.Disposable {
     this.settings = readCompanionSettings();
     this.activeCharacter = pickCharacterForContext(this.settings.character, this.rotationIndex, []);
 
-    // Compact icon launcher right beside Kafgir's quota item to open the full-width bottom Stage.
+    // Sits right beside the quota item.
     this.statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
     this.statusBarItem.command = 'kafgir.openStage';
 
     this.disposables.push(
       vscode.workspace.onDidChangeTextDocument((evt) => {
-        // Only record timestamp for burst rate — never inspect document content.
+        // Only the time is noted, never what was typed.
         if (evt.contentChanges.length === 0) return;
         // Output channels are documents too: a chatty log is not someone typing.
         if (evt.document.uri.scheme === 'output') return;
@@ -169,23 +175,20 @@ export class CompanionController implements vscode.Disposable {
     this.renderStatusBar();
   }
 
-  public syncFromTelemetry(telemetry: TelemetryState): void {
-    const busy: AIProvider[] = [];
-    if (telemetry.skills) {
-      (['openai', 'gemini', 'claude'] as AIProvider[]).forEach((p) => {
-        const rep = telemetry.skills?.[p];
-        if ((rep?.busySessions ?? 0) > 0 || rep?.sessions?.some((s) => s.busy)) busy.push(p);
-      });
-    }
+  public sync(app: AppState): void {
+    const busy = PROVIDERS.filter((p) => {
+      const report = app.skills?.[p];
+      return (report?.busySessions ?? 0) > 0 || report?.sessions?.some((s) => s.busy);
+    });
 
     let alert: 'healthy' | 'warning' | 'critical' = 'healthy';
-    for (const profile of telemetry.profiles) {
+    for (const profile of app.profiles) {
       if (!profile.isActive) continue;
       if (profile.quota?.status === 'critical') alert = 'critical';
       else if (profile.quota?.status === 'warning' && alert === 'healthy') alert = 'warning';
     }
 
-    // The telemetry just sent carried our previous state, so send the new one on every change.
+    // The state just sent carried our previous state, so send the new one on every change.
     const changed = busy.join() !== this.busyProviders.join() || alert !== this.quotaAlert;
     // Working right up to now counts as activity: companions doze off after the agent stops, not at once.
     if (busy.length > 0 || this.busyProviders.length > 0) this.lastActivityAt = Date.now();
@@ -272,65 +275,45 @@ export class CompanionController implements vscode.Disposable {
   }
 
   public async pickCompanion(): Promise<void> {
-    const items: (vscode.QuickPickItem & { action: string; value?: string })[] = [
+    type Item = vscode.QuickPickItem & { character?: CompanionSettings['character']; mode?: CompanionMode };
+    const separator = (label: string): Item => ({ label, kind: vscode.QuickPickItemKind.Separator });
+    const mark = (on: boolean) => (on ? '$(check) ' : '');
+    const group = (name: CompanionMeta['group']): Item[] =>
+      COMPANION_IDS.filter((id) => COMPANION_ROSTER[id].group === name).map((id) => {
+        const { face, name: label, tagline } = COMPANION_ROSTER[id];
+        return { label: `${mark(this.settings.character === id)}${face}  ${label}`, description: tagline, character: id };
+      });
+    const items: Item[] = [
       {
-        label: `${this.settings.character === 'auto' ? '$(check) ' : ''}Auto (Rotate + Cameos)`,
-        description: 'Cycles through all 13 companions & features busy AI familiars',
-        action: 'char',
-        value: 'auto'
+        label: `${mark(this.settings.character === 'auto')}Auto`,
+        description: 'Takes turns, and features the tool that is working',
+        character: 'auto'
       },
-      { label: 'CUTE CODING ANIMALS', kind: vscode.QuickPickItemKind.Separator, action: 'sep' }
+      separator('Animals'),
+      ...group('animal'),
+      separator('Retro games'),
+      ...group('retro'),
+      separator('AI tools'),
+      ...group('familiar'),
+      separator('Where they appear'),
+      ...(Object.keys(MODE_LABEL) as CompanionMode[]).map((mode) => ({
+        label: `${mark(this.settings.mode === mode)}${MODE_LABEL[mode]}`,
+        mode
+      }))
     ];
 
-    const addGroup = (group: 'animal' | 'retro' | 'familiar') => {
-      COMPANION_IDS.forEach((id) => {
-        const m = COMPANION_ROSTER[id];
-        if (m.group !== group) return;
-        items.push({
-          label: `${this.settings.character === id ? '$(check) ' : ''}${m.ascii.active[0]}  ${m.name}`,
-          description: m.tagline,
-          action: 'char',
-          value: id
-        });
-      });
-    };
-
-    addGroup('animal');
-    items.push({ label: 'RETRO-GAME HOMAGES', kind: vscode.QuickPickItemKind.Separator, action: 'sep' });
-    addGroup('retro');
-    items.push({ label: 'AI PROVIDER FAMILIARS', kind: vscode.QuickPickItemKind.Separator, action: 'sep' });
-    addGroup('familiar');
-
-    items.push({ label: 'DISPLAY MODE', kind: vscode.QuickPickItemKind.Separator, action: 'sep' });
-    (['all', 'stage', 'perches', 'off'] as CompanionMode[]).forEach((mode) => {
-      const labels: Record<CompanionMode, string> = {
-        all: 'Show Everywhere (Bottom Stage + Busy Card Perches)',
-        stage: 'Bottom Kafgir Stage Only',
-        perches: 'Busy Card Perches Only',
-        off: 'Turn Companions Off'
-      };
-      items.push({
-        label: `${this.settings.mode === mode ? '$(check) ' : ''}${labels[mode]}`,
-        action: 'mode',
-        value: mode
-      });
-    });
-
     const pick = await vscode.window.showQuickPick(items, {
-      placeHolder: 'Kafgir: Choose your coding companion or display mode'
+      placeHolder: 'Pick a companion, or where they appear'
     });
-    if (!pick || !pick.value) return;
+    if (!pick) return;
 
     const cfg = vscode.workspace.getConfiguration('kafgir');
-    if (pick.action === 'char') {
-      await cfg.update('companionCharacter', pick.value, vscode.ConfigurationTarget.Global);
-      if (pick.value !== 'auto' && isCompanionId(pick.value)) {
-        this.activeCharacter = pick.value;
-      }
+    if (pick.character) {
+      await cfg.update('companionCharacter', pick.character, vscode.ConfigurationTarget.Global);
       this.celebrateUntil = Date.now() + 2000;
       this.onDidEventEmitter.fire({ kind: 'cycle' });
-    } else if (pick.action === 'mode') {
-      await cfg.update('companionsMode', pick.value, vscode.ConfigurationTarget.Global);
+    } else if (pick.mode) {
+      await cfg.update('companionsMode', pick.mode, vscode.ConfigurationTarget.Global);
     }
     this.reloadSettings();
   }
@@ -348,9 +331,6 @@ export class CompanionController implements vscode.Disposable {
       celebrateUntil: this.celebrateUntil
     });
     const isLateNight = isLateNightHour(new Date(now).getHours());
-    const typingRate = this.settings.typingReactive
-      ? Math.min(1, this.editTimestamps.length / 18)
-      : 0;
     const statusText = buildStatusText(
       mood,
       this.busyProviders,
@@ -363,7 +343,6 @@ export class CompanionController implements vscode.Disposable {
       settings: { ...this.settings },
       activeCharacter: this.activeCharacter,
       mood,
-      typingRate,
       isLateNight,
       sessionMinutes: Math.floor(this.activeMs / 60_000),
       wellnessTick: this.wellnessTick,
@@ -444,10 +423,9 @@ export class CompanionController implements vscode.Disposable {
     this.statusBarItem.text = '$(sparkle) Stage';
 
     this.statusBarItem.tooltip = new vscode.MarkdownString(
-      `### Kafgir Stage\n\n` +
-      `Lead buddy: **${meta.name}** — *${state.statusText}*\n\n` +
-      (state.sessionMinutes > 0 ? `Active session: ${state.sessionMinutes} min\n\n` : '') +
-      `*Click to open the full-width animated companion stage in the bottom panel.*`
+      `**Kafgir Stage**\n\n${meta.name}: ${state.statusText}\n\n` +
+        (state.sessionMinutes > 0 ? `Active for ${state.sessionMinutes} min\n\n` : '') +
+        `Click to open the Stage.`
     );
     this.statusBarItem.show();
   }

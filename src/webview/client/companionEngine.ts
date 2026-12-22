@@ -1,6 +1,7 @@
-import type { AIProvider, CompanionSettings, CompanionState } from '../../types';
+import type { AIProvider, CompanionId, CompanionSettings, CompanionState } from '../../types';
 import { isTired } from '../../shared/planner';
 import { wornOutfit } from '../../shared/progress';
+import { PROVIDERS, TOOL_NAME } from '../../shared/providers';
 import { COMPANION_PROVIDER_FAMILIAR, COMPANION_ROSTER } from '../companions';
 import { reduceMotion } from './dom';
 import { vscode } from './host';
@@ -9,10 +10,11 @@ import type { SoundSynth } from './synth';
 
 const MINI_WONDER_GLYPHS = ['?', '...', '{}', '0x1', ';', '♪', '✦', '[]'];
 const MINI_BUSY_GLYPHS = ['⚡', '</>', '++', '0xF', '★'];
-const MINI_CARD_BUDDIES = {
-  openai: ['cat', 'knight', 'jumper'],
-  gemini: ['axolotl', 'slime', 'duck'],
-  claude: ['fox', 'shiba', 'ghostie', 'invader']
+/** Who keeps each tool's familiar company on its card. */
+const BUDDY: Record<AIProvider, CompanionId> = {
+  openai: 'cat',
+  gemini: 'axolotl',
+  claude: 'fox'
 };
 
 function pickMini(arr) {
@@ -79,7 +81,7 @@ export class CompanionEngine {
     };
 
     if (!this.isPerchesEnabled()) {
-      ['openai', 'gemini', 'claude'].forEach((p) => {
+      PROVIDERS.forEach((p) => {
         if (this.tracks[p]) this.tracks[p].innerHTML = '';
         this.groups[p] = [];
       });
@@ -94,8 +96,8 @@ export class CompanionEngine {
     }
 
     const outfit = wornOutfit(nextState?.companions?.growth);
-    ['openai', 'gemini', 'claude'].forEach((p) => {
-      this.tired[p] = isTired(nextState?.profiles ?? [], p as AIProvider);
+    PROVIDERS.forEach((p) => {
+      this.tired[p] = isTired(nextState?.profiles ?? [], p);
       this.groups[p].forEach((a) => {
         a.el.classList.toggle('is-tired', this.tired[p]);
         if (a.isPrimary) a.sprite.dress(outfit);
@@ -108,13 +110,12 @@ export class CompanionEngine {
 
   buildTracks() {
     const now = Date.now();
-    ['openai', 'gemini', 'claude'].forEach((p, pi) => {
+    PROVIDERS.forEach((p, pi) => {
       const track = this.tracks[p];
       if (!track) return;
       track.innerHTML = '';
       const famId = COMPANION_PROVIDER_FAMILIAR[p];
-      const buddyPool = MINI_CARD_BUDDIES[p] || ['cat'];
-      const cast = [famId, buddyPool[0]];
+      const cast = [famId, BUDDY[p]];
       const trackW = Math.max(120, track.clientWidth || 260);
 
       this.groups[p] = cast.map((id, i) => {
@@ -169,7 +170,7 @@ export class CompanionEngine {
           this.spawnGlyph(actor, pickMini(['♥', '✦', '♪']));
           if (this.compState?.settings?.speechBubbles !== false) {
             const msg = this.busy[p]
-              ? (p === 'openai' ? 'Codex working!' : p === 'gemini' ? 'AGY working!' : 'Claude working!')
+              ? `${TOOL_NAME[p]} is working!`
               : pickMini(meta.quips);
             this.showBubble(actor, msg, 2200);
           }
@@ -205,7 +206,7 @@ export class CompanionEngine {
   handleEvent(payload) {
     if (!payload || !this.isPerchesEnabled()) return;
     if (['celebrate', 'cycle', 'levelUp'].includes(payload.kind)) {
-      ['openai', 'gemini', 'claude'].forEach((p) => {
+      PROVIDERS.forEach((p) => {
         this.groups[p].forEach((a) => {
           this.jump(a);
           this.spawnGlyph(a, '✦');
@@ -272,7 +273,7 @@ export class CompanionEngine {
   }
 
   refreshAll() {
-    ['openai', 'gemini', 'claude'].forEach((p) => {
+    PROVIDERS.forEach((p) => {
       this.groups[p].forEach((a) => this.refreshActor(a));
     });
   }
@@ -312,7 +313,7 @@ export class CompanionEngine {
       this.refreshAll();
     }
 
-    ['openai', 'gemini', 'claude'].forEach((p) => {
+    PROVIDERS.forEach((p) => {
       const track = this.tracks[p];
       if (!track || track.offsetParent === null) return;
       const trackW = track.clientWidth;
@@ -335,7 +336,7 @@ export class CompanionEngine {
             if (roll < 0.34) {
               a.state = 'wonder';
               a.stateUntil = wall + 2200 + Math.random() * 2600;
-              if (Math.random() < 0.65) this.spawnGlyph(a, pickMini(['?', '...', '👀']));
+              if (Math.random() < 0.65) this.spawnGlyph(a, pickMini(['?', '...', '!']));
             } else if (roll < 0.44 && !a.isPrimary) {
               a.state = 'sleep';
               a.stateUntil = wall + 4500 + Math.random() * 4000;

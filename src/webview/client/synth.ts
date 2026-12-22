@@ -10,7 +10,7 @@ export class SoundSynth {
     }
   }
 
-  playVenomClick() {
+  playClick() {
     if (!this.enabled) return;
     this.init();
     if (!this.ctx) return;
@@ -64,7 +64,7 @@ export class SoundSynth {
     });
   }
 
-  playBurnIgnite() {
+  playRemove() {
     if (!this.enabled) return;
     this.init();
     if (!this.ctx) return;

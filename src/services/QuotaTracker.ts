@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { AccountManager } from './AccountManager';
+import { PROVIDER_LABEL, PROVIDERS } from '../shared/providers';
 import { AccountProfile, AIProvider, LimitMetric, ProviderQuota } from '../types';
 import { adapters, AuthBundle, claudeAdapter } from './auth/adapters';
 import { decodeJwt, parseJson, readJson } from './auth/fsUtil';
@@ -42,8 +43,8 @@ const SESSION_WINDOW_MAX_MS = 6 * 3_600_000;
 type NoUsage = { reason: string };
 
 /**
- * Reads real usage numbers the tools cache on disk. Nothing is guessed: when a tool
- * doesn't expose usage locally (AntiGravity), the quota is marked as unavailable.
+ * Reads each tool's own usage numbers. Nothing is guessed: without a reading, the quota is
+ * marked as unavailable.
  *   Claude Code → the newest of: the limits Claude Code passes its status line (saved by Kafgir's
  *                 status-line script, when enabled), the usage endpoint /usage calls (heavily
  *                 rate-limited), our last live reading, and `cachedUsageUtilization` in .claude.json
@@ -60,7 +61,7 @@ type NoUsage = { reason: string };
  */
 export class QuotaTracker {
   private timer?: NodeJS.Timeout;
-  private pollIntervalMs = 60000;
+  private pollIntervalMs = 60_000;
 
   constructor(private accountManager: AccountManager) {
     this.updateInterval();
@@ -92,7 +93,9 @@ export class QuotaTracker {
   }
 
   private tick(): void {
-    this.refreshActive().then(() => this.refreshInactive(INACTIVE_GAP_MS)).catch((err) => console.error('[Kafgir] Quota refresh failed:', err));
+    this.refreshActive()
+      .then(() => this.refreshInactive(INACTIVE_GAP_MS))
+      .catch((err) => console.error('[Kafgir] Quota refresh failed:', err));
   }
 
   /** User-requested refresh. Resolves once active accounts are done; the others follow as they load. */
@@ -104,8 +107,7 @@ export class QuotaTracker {
   }
 
   private async refreshActive(): Promise<void> {
-    const providers: AIProvider[] = ['openai', 'gemini', 'claude'];
-    for (const p of providers) await this.refreshProvider(p);
+    for (const p of PROVIDERS) await this.refreshProvider(p);
   }
 
   private inactiveRunning = false;
@@ -150,27 +152,21 @@ export class QuotaTracker {
 
   /** Syncs one tool's quota for its active account and updates the UI. */
   public async refreshProvider(p: AIProvider): Promise<void> {
-    {
-      const profile = this.accountManager.getActiveProfile(p);
-      if (!profile) return;
-      let usage: Usage | NoUsage | undefined =
-        p === 'claude'
-          ? newest(await fetchClaudeUsage(profile), readClaudeStatusLine(profile), readClaudeUsage(profile))
-          : p === 'openai'
-          ? (await fetchCodexUsage(profile)) ?? readCodexUsage(profile)
-          : await readAntigravityUsage(profile);
-      // A failed live request must not replace a newer reading with an older cached one.
-      const previous = previousUsage(profile);
-      if (previous && (!usage || (!('reason' in usage) && usage.observedAt < previous.observedAt))) {
-        usage = previous;
-      }
-      const quota = buildQuota(profile, usage);
-      this.accountManager.updateProfile(profile.id, { quota: quota as ProviderQuota });
-    }
+    const profile = this.accountManager.getActiveProfile(p);
+    if (!profile) return;
+    let usage: Usage | NoUsage | undefined;
+    if (p === 'claude') usage = newest(await fetchClaudeUsage(profile), readClaudeStatusLine(profile), readClaudeUsage(profile));
+    else if (p === 'openai') usage = (await fetchCodexUsage(profile)) ?? readCodexUsage(profile);
+    else usage = await readAntigravityUsage(profile);
+
+    // A failed live request must not replace a newer reading with an older cached one.
+    const previous = previousUsage(profile);
+    if (previous && (!usage || (!('reason' in usage) && usage.observedAt < previous.observedAt))) usage = previous;
+    this.accountManager.updateProfile(profile.id, { quota: buildQuota(profile, usage) as ProviderQuota });
   }
 }
 
-// ───────────────────────── sources ─────────────────────────
+// --- sources ---
 
 /** GET with a short timeout; undefined on any failure (offline, expired token, …). */
 async function getJson(
@@ -269,7 +265,7 @@ function previousUsage(profile: AccountProfile): Usage | undefined {
     m && m.available !== false ? { usedPercent: m.usedPercent, resetsAt: m.resetTimestamp } : undefined;
   let session = win(q.sessionLimit);
   let weekly = win(q.weeklyLimit);
-  // Kafgir 1.1.2 and older filed a plan's only, longer window under "5-hour".
+  // Version 1.1.2 and older filed a plan's only, longer window under "5-hour".
   if (!weekly && session?.resetsAt && session.resetsAt - q.liveAt > SESSION_WINDOW_MAX_MS) {
     weekly = session;
     session = undefined;
@@ -463,9 +459,7 @@ function agyUsage(user: AgyUser, groups: AgyQuotaGroup[]): Usage {
   };
 }
 
-// ───────────────────────── quota model ─────────────────────────
-
-const PROVIDER_NAME: Record<AIProvider, string> = { claude: 'Claude Code', openai: 'Codex', gemini: 'AntiGravity' };
+// --- quota model ---
 
 function formatCountdown(targetMs?: number): string {
   if (!targetMs) return '';
@@ -496,7 +490,6 @@ function toMetric(name: string, w: Window | undefined): LimitMetric {
     usedPercent: used,
     remainingPercent: 100 - used,
     resetLabel: expired ? 'Reset' : formatCountdown(w.resetsAt) || 'Live',
-    resetsAt: w.resetsAt && !expired ? new Date(w.resetsAt).toISOString() : undefined,
     resetTimestamp: expired ? undefined : w.resetsAt,
     available: true
   };
@@ -514,7 +507,7 @@ function buildQuota(
     reason = `Last reading is ${formatAge(Date.now() - usage.observedAt).replace(' ago', '')} old. ${
       profile.provider === 'claude' && !claudeStatusLine.isInstalled()
         ? 'Enable live Claude usage to keep it current'
-        : `Use ${PROVIDER_NAME[profile.provider]} to refresh it`
+        : `Use ${PROVIDER_LABEL[profile.provider]} to refresh it`
     }`;
     usage = undefined;
   }
@@ -528,10 +521,9 @@ function buildQuota(
       source: 'none',
       sessionLimit: toMetric(names.s, undefined),
       weeklyLimit: toMetric(names.w, undefined),
-      remainingQuotaLabel: 'No usage data',
       extraUsageInfo:
         reason ??
-        `No usage recorded yet. Use ${PROVIDER_NAME[profile.provider]} once to see limits`,
+        `No usage recorded yet. Use ${PROVIDER_LABEL[profile.provider]} once to see limits`,
       status: 'healthy'
     };
   }
@@ -551,15 +543,8 @@ function buildQuota(
     stale,
     sessionLimit,
     weeklyLimit,
-    remainingQuotaLabel: [
-      sessionLimit.available && `${sessionLimit.remainingPercent}% session`,
-      weeklyLimit.available && `${weeklyLimit.remainingPercent}% weekly`
-    ]
-      .filter(Boolean)
-      .join(' • '),
     extraUsageInfo: usage.extra ?? `Updated ${formatAge(ageMs)}`,
-    ...(usage.plan ? { planName: usage.plan, tierName: usage.plan } : {}),
-    tokensRemaining: Math.round(((profile.quota?.tokensLimit || 1_000_000) * lowest) / 100),
+    ...(usage.plan ? { planName: usage.plan } : {}),
     status: lowest < 25 ? 'critical' : lowest < 60 ? 'warning' : 'healthy'
   };
 }

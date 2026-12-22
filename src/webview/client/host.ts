@@ -1,8 +1,8 @@
-import type { TelemetryState, WebviewMessage } from '../../types';
+import type { AppState, WebviewMessage } from '../../types';
 
 interface Boot {
-  state: Partial<TelemetryState>;
-  /** Opened in a normal browser by preview-server.js: there is no extension behind the page. */
+  state: Partial<AppState>;
+  /** Opened in a normal browser by scripts/preview.js: there is no extension behind the page. */
   standalone: boolean;
 }
 interface VsCodeApi {

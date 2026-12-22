@@ -46,10 +46,8 @@ function scriptBody(original?: string): string {
   return lines.join('\n');
 }
 
-function isOurs(statusLine: any): boolean {
-  return typeof statusLine?.command === 'string' && statusLine.command.includes('claude-statusline.sh') &&
-    statusLine.command.includes('.kafgir');
-}
+const isOurs = (statusLine: any): boolean =>
+  typeof statusLine?.command === 'string' && statusLine.command.includes('claude-statusline.sh') && statusLine.command.includes('.kafgir');
 
 export function isInstalled(): boolean {
   return isOurs(readJson(claudeSettingsFile())?.statusLine) && fs.existsSync(scriptFile());

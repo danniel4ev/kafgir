@@ -1,6 +1,7 @@
-import type { AIProvider, TelemetryState, WebviewMessage } from '../../types';
-import { duration, forecast } from '../../shared/forecast';
-import { BubbleField, toneHue } from './bubbles';
+import type { AIProvider, AppState, WebviewMessage } from '../../types';
+import { duration, forecast, SCRAPED } from '../../shared/forecast';
+import { PROVIDER_LABEL, PROVIDERS } from '../../shared/providers';
+import { BubbleField, CRUST_AT, toneHue } from './bubbles';
 import { CompanionEngine } from './companionEngine';
 import { esc, setHtml, setText, timeAgo } from './dom';
 import { boot, onPreviewMessage, vscode } from './host';
@@ -10,7 +11,7 @@ import { initPlan, openPlan, renderPlan } from './planView';
 import { initRecap, openRecap, renderRecap } from './recapView';
 import { openUsage, renderUsage } from './usageView';
 
-let state = boot.state as TelemetryState;
+let state = boot.state as AppState;
 const synth = new SoundSynth(state.soundEnabled !== false);
 let companionEngine: CompanionEngine | undefined;
 
@@ -31,20 +32,20 @@ function providerActivity(provider) {
 }
 
 function applyActivity() {
-  ['openai', 'gemini', 'claude'].forEach((p) => {
+  PROVIDERS.forEach((p) => {
     const { busy, quietMs, ttlMs } = providerActivity(p);
-    fireCanvases[p]?.setActivity(busy, quietMs, ttlMs);
+    bubbleFields[p]?.setActivity(busy, quietMs, ttlMs);
     document.getElementById('reactor-' + p)?.setAttribute('data-busy', String(busy));
     document.getElementById('switch-tab-' + p)?.setAttribute('data-busy', String(busy));
     companionEngine?.setBusy(p, busy);
   });
 }
 
-const fireCanvases: Partial<Record<AIProvider, BubbleField>> = {};
+const bubbleFields: Partial<Record<AIProvider, BubbleField>> = {};
 
-function initCanvases() {
-  ['openai', 'gemini', 'claude'].forEach((p) => {
-    fireCanvases[p] = new BubbleField('canvas-fire-' + p);
+function initCards() {
+  PROVIDERS.forEach((p) => {
+    bubbleFields[p] = new BubbleField('bubbles-' + p);
   });
   initReactorTabs();
   initProviderSwitcher();
@@ -53,13 +54,13 @@ function initCanvases() {
 // Selected window per provider + active sidebar provider tab, remembered across reloads.
 const savedView = (vscode.getState && vscode.getState()) || {};
 const reactorTab = Object.assign({ openai: 'session', gemini: 'session', claude: 'session' }, savedView.reactorTab || {});
-let activeProviderTab = ['openai', 'gemini', 'claude'].includes(savedView.activeProviderTab) ? savedView.activeProviderTab : 'openai';
+let activeProviderTab = PROVIDERS.includes(savedView.activeProviderTab) ? savedView.activeProviderTab : 'openai';
 function saveView() {
   try { vscode.setState && vscode.setState({ ...((vscode.getState && vscode.getState()) || {}), reactorTab, activeProviderTab }); } catch {}
 }
 
 function selectProviderTab(provider, focus) {
-  if (!['openai', 'gemini', 'claude'].includes(provider)) return;
+  if (!PROVIDERS.includes(provider)) return;
   activeProviderTab = provider;
   saveView();
   applyProviderTab();
@@ -67,7 +68,7 @@ function selectProviderTab(provider, focus) {
 }
 
 function applyProviderTab() {
-  ['openai', 'gemini', 'claude'].forEach((p) => {
+  PROVIDERS.forEach((p) => {
     const isCurrent = p === activeProviderTab;
     const btn = document.getElementById('switch-tab-' + p);
     const col = document.getElementById('col-' + p);
@@ -77,12 +78,12 @@ function applyProviderTab() {
 }
 
 function initProviderSwitcher() {
-  const order = ['openai', 'gemini', 'claude'];
+  const order = PROVIDERS;
   order.forEach((p) => {
     const btn = document.getElementById('switch-tab-' + p);
     if (!btn) return;
     btn.addEventListener('click', () => {
-      synth.playVenomClick();
+      synth.playClick();
       selectProviderTab(p, false);
     });
     btn.addEventListener('keydown', (e) => {
@@ -94,7 +95,7 @@ function initProviderSwitcher() {
       else if (e.key === 'End') next = order[order.length - 1];
       if (next) {
         e.preventDefault();
-        synth.playVenomClick();
+        synth.playClick();
         selectProviderTab(next, true);
       }
     });
@@ -105,7 +106,7 @@ function initProviderSwitcher() {
 function selectReactorTab(provider, win, focus) {
   reactorTab[provider] = win;
   saveView();
-  synth.playVenomClick();
+  synth.playClick();
   renderProviderColumn(provider);
   if (focus) document.getElementById('tab-' + win + '-' + provider)?.focus();
 }
@@ -159,7 +160,7 @@ function renderSkills(provider) {
       ? rep.note
       : rep.lastUsed
       ? 'Last used: ' + rep.lastUsed.name + ' · ' + timeAgo(rep.lastUsed.at)
-      : 'Skills appear here the moment the agent loads one.';
+      : 'Skills show here once an agent loads one.';
     setHtml(list, '<li class="skills-empty">No skills active right now<small>' + esc(detail) + '</small></li>');
     return;
   }
@@ -186,7 +187,7 @@ function renderSkills(provider) {
 }
 
 // Keep "Loaded 3m ago" honest between updates.
-setInterval(() => ['openai', 'gemini', 'claude'].forEach(renderSkills), 30000);
+setInterval(() => PROVIDERS.forEach(renderSkills), 30000);
 
 function renderApp() {
   const btnRestartHost = document.getElementById('btn-restart-host');
@@ -195,9 +196,7 @@ function renderApp() {
   }
 
   document.body.dataset.motion = state.fieryIntensity || 'adaptive';
-  renderProviderColumn('openai');
-  renderProviderColumn('gemini');
-  renderProviderColumn('claude');
+  PROVIDERS.forEach(renderProviderColumn);
   applyProviderTab();
 
   const manageModal = document.getElementById('manage-modal');
@@ -282,13 +281,23 @@ function renderProviderColumn(provider) {
     const left = ahead ? ahead.emptyAt - Date.now() : 0;
     forecastEl.hidden = left <= 0;
     forecastEl.dataset.short = String(Boolean(ahead?.beforeReset));
-    if (left > 0) {
+    const empty = Boolean(m && m.remainingPercent <= 0);
+    forecastEl.dataset.empty = String(empty);
+    if (empty) {
+      // The saying for having run out: "the skimmer hit the bottom of the pot".
+      forecastEl.hidden = false;
+      forecastEl.dataset.short = 'false';
+      forecastEl.title = 'The skimmer hit the bottom of the pot!';
+      setHtml(forecastEl, '<span lang="fa" dir="rtl">' + SCRAPED + '</span>');
+    } else if (left > 0) {
+      forecastEl.title = '';
       setText(forecastEl, ahead.beforeReset ? 'At this pace, empty in ' + duration(left) : 'At this pace, lasts until it resets');
     }
   }
-  if (fireCanvases[provider]) {
-    fireCanvases[provider].setIntensity(state.fieryIntensity);
-    fireCanvases[provider].setQuota(m ? m.remainingPercent : null);
+  reactor?.setAttribute('data-crust', String(Boolean(m && m.remainingPercent <= CRUST_AT)));
+  if (bubbleFields[provider]) {
+    bubbleFields[provider].setIntensity(state.fieryIntensity);
+    bubbleFields[provider].setQuota(m ? m.remainingPercent : null);
   }
   const switchPct = document.getElementById('switch-pct-' + provider);
   setText(switchPct, m ? m.remainingPercent + '%' : '—');
@@ -296,7 +305,6 @@ function renderProviderColumn(provider) {
   const planBadgeEl = $('plan-badge');
   const extraInfoEl = $('extra-info');
   const emailEl = $('email');
-  const tierEl = $('tier');
   const badgeTextEl = $('badge-text');
   const beaconEl = $('beacon');
   const sourceEl = $('source');
@@ -307,17 +315,15 @@ function renderProviderColumn(provider) {
     const extra = active.quota.extraUsageInfo || '';
     setText(extraInfoEl, live && /^Updated /.test(extra) ? active.email : extra);
     if (emailEl) { setText(emailEl, active.email); emailEl.title = active.email; }
-    setText(tierEl, active.quota.planName || active.tier || '—');
     setText(sourceEl, live ? (active.quota.stale ? 'Last known' : 'Live') : 'Not available');
-    setText(badgeTextEl, 'SIGNED IN');
+    setText(badgeTextEl, 'Signed in');
     if (beaconEl) beaconEl.className = 'status-beacon';
   } else {
-    setText(planBadgeEl, 'NO ACCOUNT');
+    setText(planBadgeEl, 'No account');
     setText(extraInfoEl, 'Not signed in');
     setText(emailEl, '—');
-    setText(tierEl, '—');
     setText(sourceEl, '—');
-    setText(badgeTextEl, 'SIGNED OUT');
+    setText(badgeTextEl, 'Signed out');
     if (beaconEl) beaconEl.className = 'status-beacon warning';
   }
 
@@ -328,7 +334,7 @@ function renderProviderColumn(provider) {
     if (btn && !btn.dataset.bound) {
       btn.dataset.bound = '1';
       btn.addEventListener('click', () => {
-        synth.playVenomClick();
+        synth.playClick();
         vscode.postMessage({ type: 'enableClaudeLiveUsage' });
       });
     }
@@ -354,8 +360,7 @@ function renderProviderColumn(provider) {
   if (state.pendingLogin && state.pendingLogin.provider === provider) {
     const strip = document.createElement('div');
     strip.className = 'credential-strip warn';
-    strip.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 8px;';
-    strip.innerHTML = `<span>⏳ Waiting for you to sign in to ${esc((AUTH_CONFIG[provider] || {}).name || provider)}…</span>
+    strip.innerHTML = `<span>Waiting for you to sign in to ${PROVIDER_LABEL[provider]}…</span>
       <button class="btn-action-ghost" data-action="cancel-login">Cancel</button>`;
     strip.querySelector('[data-action="cancel-login"]').addEventListener('click', () => {
       vscode.postMessage({ type: 'cancelLogin', payload: { provider } });
@@ -366,9 +371,8 @@ function renderProviderColumn(provider) {
   if (allProfiles.length === 0) {
     listContainer.innerHTML = `
       <div class="empty-card-prompt">
-        <div style="font-size: 24px;">🔗</div>
-        <div style="font-size: 13px; color: var(--text-secondary); font-weight: 600;">No ${esc((AUTH_CONFIG[provider] || {}).name || provider)} account saved</div>
-        <button class="btn-venom btn-venom-sm" data-action="open-manage">Manage / Add Profile</button>
+        <div class="empty-title">No ${PROVIDER_LABEL[provider]} account saved</div>
+        <button class="btn btn-sm" data-action="open-manage">Add Account</button>
       </div>
     `;
     listContainer.querySelector('[data-action="open-manage"]')?.addEventListener('click', () => {
@@ -385,7 +389,7 @@ function renderProviderColumn(provider) {
     const metricColor = (m) => {
       if (!liveUsage || !m || m.available === false) return 'var(--text-muted)';
       const v = m.remainingPercent;
-      return v < 25 ? '#ff1744' : v < 60 ? '#ffb703' : '#00ff88';
+      return v < 25 ? 'var(--danger)' : v < 60 ? 'var(--warn)' : 'var(--ok)';
     };
 
     const usageTitle = liveUsage && prof.quota.updatedAt ? 'Checked ' + timeAgo(prof.quota.updatedAt) : 'No usage reading yet';
@@ -403,20 +407,20 @@ function renderProviderColumn(provider) {
               ${prof.isActive ? '<span class="profile-active-tag">Active</span>' : ''}
             </div>
             <div class="profile-email" title="${esc(prof.email)}">${esc(prof.email)}</div>
-            ${!hasCreds ? '<div class="profile-warn">⚠️ Not signed in</div>' : ''}
+            ${!hasCreds ? '<div class="profile-warn">Not signed in</div>' : ''}
           </div>
         </div>
         <div>
           ${
             prof.isActive
               ? ''
-              : `<button class="btn-venom btn-venom-sm" data-switch-id="${esc(prof.id)}">${hasCreds ? 'Switch' : 'Sign In'}</button>`
+              : `<button class="btn btn-sm" data-switch-id="${esc(prof.id)}">${hasCreds ? 'Switch' : 'Sign In'}</button>`
           }
         </div>
       </div>
       <div class="profile-card-bottom">
         <div class="profile-tier-badge">${esc(prof.quota.planName || prof.tier)}</div>
-        <div title="${esc(usageTitle)}" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px;">
+        <div class="profile-limits" title="${esc(usageTitle)}">
           <span>5h: <strong style="color: ${metricColor(prof.quota.sessionLimit)}">${metricText(prof.quota.sessionLimit)}</strong></span>
           <span>Wk: <strong style="color: ${metricColor(prof.quota.weeklyLimit)}">${metricText(prof.quota.weeklyLimit)}</strong></span>
         </div>
@@ -427,7 +431,7 @@ function renderProviderColumn(provider) {
     if (switchBtn) {
       switchBtn.onclick = (e) => {
         e.stopPropagation();
-        synth.playVenomClick();
+        synth.playClick();
 
         if (!hasCreds) {
           vscode.postMessage({ type: 'signIn', payload: { profileId: prof.id } });
@@ -435,9 +439,8 @@ function renderProviderColumn(provider) {
         }
 
         delete listContainer.dataset.signature; // the next update resets this button
-        switchBtn.innerHTML = '<span class="status-beacon" style="display:inline-block; margin-right:4px;"></span>Activating...';
-        switchBtn.style.opacity = '0.7';
-        switchBtn.style.pointerEvents = 'none';
+        switchBtn.innerHTML = 'Switching…';
+        switchBtn.setAttribute('disabled', '');
         vscode.postMessage({ type: 'switchAccount', payload: { profileId: prof.id } });
       };
     }
@@ -446,40 +449,35 @@ function renderProviderColumn(provider) {
   });
 }
 
-function showToast(message, icon = '🔥') {
+function showToast(message) {
   const container = document.getElementById('toast-container');
   if (!container) return;
   const toast = document.createElement('div');
   toast.className = 'toast-msg';
-  toast.innerHTML = `<span>${esc(icon)}</span> <span>${esc(message)}</span>`;
+  toast.textContent = message;
   container.appendChild(toast);
   setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateY(15px)';
-    toast.style.transition = 'all 0.3s ease';
+    toast.classList.add('leaving');
     setTimeout(() => toast.remove(), 300);
   }, 3500);
 }
 
-// MANAGE PROFILES LOGIC & STATE
-const AUTH_CONFIG = {
-  gemini: { color: '#4285f4', icon: 'AGY', name: 'AntiGravity' },
-  openai: { color: '#cbd5e1', icon: 'GPT', name: 'Codex' },
-  claude: { color: '#d97757', icon: 'CLD', name: 'Claude Code' }
-};
+// --- accounts dialog ---
+
+const BADGE: Record<AIProvider, string> = { openai: 'GPT', gemini: 'AGY', claude: 'CLD' };
 
 let currentManageTab = 'all';
 let isCreatingProfile = false;
 
-function openManageModal(tab = 'all', highlightProfileId = null) {
-  synth.playVenomClick();
+function openManageModal(tab = 'all') {
+  synth.playClick();
   currentManageTab = tab;
   updateCreateProfileUI(false);
 
   const modal = document.getElementById('manage-modal');
   if (modal) {
     modal.classList.add('open');
-    renderManageProfiles(highlightProfileId);
+    renderManageProfiles();
   }
 }
 
@@ -489,21 +487,9 @@ function closeManageModal() {
   updateCreateProfileUI(false);
 }
 
-function renderManageProfiles(highlightProfileId = null) {
-  const allCount = state.profiles.length;
-  const geminiCount = state.profiles.filter(p => p.provider === 'gemini').length;
-  const openaiCount = state.profiles.filter(p => p.provider === 'openai').length;
-  const claudeCount = state.profiles.filter(p => p.provider === 'claude').length;
-
-  const countAllEl = document.getElementById('count-all');
-  const countGeminiEl = document.getElementById('count-gemini');
-  const countOpenaiEl = document.getElementById('count-openai');
-  const countClaudeEl = document.getElementById('count-claude');
-
-  if (countAllEl) countAllEl.textContent = String(allCount);
-  if (countGeminiEl) countGeminiEl.textContent = String(geminiCount);
-  if (countOpenaiEl) countOpenaiEl.textContent = String(openaiCount);
-  if (countClaudeEl) countClaudeEl.textContent = String(claudeCount);
+function renderManageProfiles() {
+  setText(document.getElementById('count-all'), String(state.profiles.length));
+  PROVIDERS.forEach((p) => setText(document.getElementById('count-' + p), String(state.profiles.filter((x) => x.provider === p).length)));
 
   document.querySelectorAll('#manage-tab-list .manage-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.getAttribute('data-tab') === currentManageTab);
@@ -515,7 +501,7 @@ function renderManageProfiles(highlightProfileId = null) {
     currentManageTab,
     state.profiles.map((p) => [p.id, p.name, p.email, p.tier, p.isActive, p.hasLogin, p.loginSavedAt, p.quota?.planName])
   ]);
-  if (!highlightProfileId && container.dataset.signature === signature) return;
+  if (container.dataset.signature === signature) return;
   container.dataset.signature = signature;
   container.innerHTML = '';
 
@@ -525,69 +511,43 @@ function renderManageProfiles(highlightProfileId = null) {
 
   if (filtered.length === 0) {
     container.innerHTML = `
-      <div class="empty-card-prompt" style="padding: 32px 16px;">
-        <div style="font-size: 28px;">📂</div>
-        <div style="font-size: 13px; color: var(--text-secondary); font-weight: 600;">
-          No profiles found for ${currentManageTab.toUpperCase()}
-        </div>
-        <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
-          Click "+ New Profile" above or scan system accounts to import.
-        </div>
+      <div class="empty-card-prompt">
+        <div class="empty-title">No ${currentManageTab === 'all' ? '' : PROVIDER_LABEL[currentManageTab] + ' '}accounts saved</div>
+        <div class="empty-hint">Add one above, or find the accounts your tools are signed in to.</div>
       </div>
     `;
     return;
   }
 
   filtered.forEach((prof) => {
-    const provInfo = AUTH_CONFIG[prof.provider] || {
-      color: '#00f0ff',
-      icon: prof.provider.slice(0, 3).toUpperCase(),
-      name: prof.provider.toUpperCase(),
-      url: 'https://aistudio.google.com/app/apikey',
-      btnText: 'Open Provider Page'
-    };
-
     const hasCreds = Boolean(prof.hasLogin || prof.isActive);
     const savedAt = prof.loginSavedAt ? new Date(prof.loginSavedAt).toLocaleString() : '';
 
     const card = document.createElement('div');
     card.className = 'manage-profile-card' + (prof.isActive ? ' is-active' : '');
-    card.id = `manage-card-${esc(prof.id)}`;
+    card.dataset.provider = prof.provider;
 
     card.innerHTML = `
       <div class="manage-profile-top">
         <div class="manage-profile-identity">
-          <div class="manage-profile-icon" style="background: ${provInfo.color}18; color: ${provInfo.color}; border-color: ${provInfo.color}40;">
-            ${esc(provInfo.icon)}
-          </div>
+          <div class="manage-profile-icon">${BADGE[prof.provider]}</div>
           <div>
             <div class="manage-profile-title">
               ${esc(prof.name)}
-              ${prof.isActive ? '<span class="profile-active-tag">Active</span>' : ''}
-              <span class="manage-provider-tag" style="color: ${provInfo.color}; border-color: ${provInfo.color}40;">
-                ${esc(provInfo.name)}
-              </span>
+              <span class="manage-provider-tag">${PROVIDER_LABEL[prof.provider]}</span>
             </div>
             <div class="manage-profile-email">
-              ${esc(prof.email)} • <span style="color: var(--text-muted);">${esc(prof.quota.planName || prof.tier || '')}</span>
+              ${esc(prof.email)} · ${esc(prof.quota.planName || prof.tier || '')}
             </div>
           </div>
         </div>
 
-        <div class="manage-auth-badge ${hasCreds ? 'authenticated' : 'unauthenticated'}">
-          ${prof.isActive ? '⚡ Signed in now' : hasCreds ? '🔒 Login saved' : '⚠️ Not signed in'}
+        <div class="manage-auth-badge ${hasCreds ? 'authenticated' : 'unauthenticated'}" title="${savedAt ? `Login saved ${esc(savedAt)}` : ''}">
+          ${prof.isActive ? 'Signed in now' : hasCreds ? 'Login saved' : 'Not signed in'}
         </div>
       </div>
 
-      ${hasCreds ? `
-        <div class="credential-strip ok">
-          <span>✅ Ready for 1-click switching.${savedAt ? ` Login saved ${esc(savedAt)}.` : ''}</span>
-        </div>
-      ` : `
-        <div class="credential-strip warn">
-          <span>⚠️ No saved login. Sign in once and Kafgir keeps it for switching.</span>
-        </div>
-      `}
+      ${hasCreds ? '' : '<div class="credential-strip warn"><span>No saved login. Sign in once and Kafgir keeps it.</span></div>'}
 
       <div class="manage-profile-actions">
         <button class="btn-action-ghost" data-action="sign-in" title="Sign in to this account again and save the new login">
@@ -602,60 +562,53 @@ function renderManageProfiles(highlightProfileId = null) {
     `;
 
     card.querySelector('[data-action="sign-in"]')?.addEventListener('click', () => {
-      synth.playVenomClick();
+      synth.playClick();
       vscode.postMessage({ type: 'signIn', payload: { profileId: prof.id } });
     });
 
     card.querySelector('[data-action="delete"]')?.addEventListener('click', () => {
       if (prof.isActive) return;
-      synth.playBurnIgnite();
+      synth.playRemove();
       vscode.postMessage({ type: 'deleteProfile', payload: { profileId: prof.id } });
     });
 
     container.appendChild(card);
-
-    if (highlightProfileId === prof.id) {
-      setTimeout(() => {
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        card.style.borderColor = '#00f0ff';
-        card.style.boxShadow = '0 0 20px rgba(0, 240, 255, 0.4)';
-      }, 100);
-    }
   });
 }
 
-// EVENT LISTENERS & SETUP
+// --- header and dialogs ---
+
 document.getElementById('btn-refresh-all')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   vscode.postMessage({ type: 'refreshQuotas' });
-  showToast('Refreshing all telemetry & quotas...', '⚡');
+  showToast('Refreshing quotas…');
 });
 
 document.getElementById('btn-scan-system')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   vscode.postMessage({ type: 'scanAccounts' });
-  showToast('Scanning local system CLI configs for accounts...', '🔍');
+  showToast('Looking for signed-in accounts…');
 });
 
 document.getElementById('btn-sound-toggle')?.addEventListener('click', function() {
   synth.enabled = !synth.enabled;
   this.classList.toggle('active', synth.enabled);
   vscode.postMessage({ type: 'toggleSound', payload: { enabled: synth.enabled } });
-  showToast(synth.enabled ? 'Audio Synthesizer: ON' : 'Audio Synthesizer: MUTED', '🔊');
+  showToast(synth.enabled ? 'Sounds on' : 'Sounds off');
 });
 
 document.getElementById('btn-restart-host')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   vscode.postMessage({ type: 'restartExtensionHost' });
-  showToast('Restarting Extension Host (~1s)...', '⚡');
+  showToast('Restarting extensions…');
 });
 
 document.getElementById('btn-open-usage')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   openUsage();
 });
 document.getElementById('btn-open-plan')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   openPlan();
 });
 initPlan(() => state);
@@ -684,7 +637,7 @@ document.getElementById('btn-close-manage-modal')?.addEventListener('click', () 
 
 document.querySelectorAll('#manage-tab-list .manage-tab').forEach((tabBtn) => {
   tabBtn.addEventListener('click', () => {
-    synth.playVenomClick();
+    synth.playClick();
     currentManageTab = tabBtn.getAttribute('data-tab') || 'all';
     renderManageProfiles();
   });
@@ -705,7 +658,7 @@ function updateCreateProfileUI(creating) {
   if (formEl) formEl.style.display = isCreatingProfile ? 'flex' : 'none';
 
   if (toggleBtnText) {
-    toggleBtnText.textContent = isCreatingProfile ? 'Back to Profiles' : 'New Profile';
+    toggleBtnText.textContent = isCreatingProfile ? 'Back to Accounts' : 'Add Account';
   }
 
   if (toggleBtnIcon) {
@@ -715,13 +668,13 @@ function updateCreateProfileUI(creating) {
   }
 
   if (modalTitleEl) {
-    modalTitleEl.textContent = isCreatingProfile ? 'Add an Account' : 'Manage Account Profiles';
+    modalTitleEl.textContent = isCreatingProfile ? 'Add an Account' : 'Accounts';
   }
 
   if (modalSubtitleEl) {
     modalSubtitleEl.textContent = isCreatingProfile
-      ? 'Automated 1-click credential handoff'
-      : 'Saved logins for 1-click switching';
+      ? 'You sign in inside the tool itself'
+      : 'Saved logins you can switch between';
   }
 
   if (modalIconEl) {
@@ -746,12 +699,12 @@ function updateCreateProfileUI(creating) {
 }
 
 document.getElementById('btn-toggle-create-profile')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   updateCreateProfileUI(!isCreatingProfile);
 });
 
 document.getElementById('btn-cancel-create-profile')?.addEventListener('click', () => {
-  synth.playVenomClick();
+  synth.playClick();
   updateCreateProfileUI(false);
 });
 
@@ -766,14 +719,14 @@ document.getElementById('form-register-profile')?.addEventListener('submit', (e)
   document.querySelector<HTMLFormElement>('#form-register-profile').reset();
   updateCreateProfileUI(false);
 
-  showToast('Follow the prompt to sign in…', '🔑');
+  showToast('Follow the prompt to sign in…');
 });
 
 window.addEventListener('message', (event) => {
   const msg = event.data;
   if (!msg) return;
 
-  if (msg.type === 'telemetryUpdate') {
+  if (msg.type === 'stateUpdate') {
     state = msg.payload;
     activityAt = Date.now();
     renderApp();
@@ -791,28 +744,26 @@ window.addEventListener('message', (event) => {
   } else if (msg.type === 'switchSuccess') {
     synth.playSwitchChime();
     companionEngine?.handleEvent({ kind: 'celebrate' });
-    showToast(msg.payload.message, '✨');
+    showToast(msg.payload.message);
   } else if (msg.type === 'companionEvent') {
     companionEngine?.handleEvent(msg.payload);
     if (msg.payload?.kind === 'levelUp') {
       synth.playSwitchChime();
-      showToast(msg.payload.text, '🎉');
+      showToast(msg.payload.text);
     }
-  } else if (msg.type === 'openManageProfiles') {
-    openManageModal(msg.payload?.provider || 'all', msg.payload?.profileId);
   } else if (msg.type === 'scanSuccess') {
     synth.playSwitchChime();
-    showToast(msg.payload.message, '🔍');
+    showToast(msg.payload.message);
   } else if (msg.type === 'switchError') {
-    showToast(msg.payload.message, '⚠️');
+    showToast(msg.payload.message);
     renderApp();
   } else if (msg.type === 'notification') {
-    showToast(msg.payload.message, msg.payload.icon || 'ℹ️');
+    showToast(msg.payload.message);
   }
 });
 
 /** The standalone preview has no extension behind it, so play its part. */
-function handleMockMessage(msg: WebviewMessage) {
+function answerPreview(msg: WebviewMessage) {
   if (msg.type === 'switchAccount') {
     const id = msg.payload.profileId;
     const target = state.profiles.find((p) => p.id === id);
@@ -821,51 +772,24 @@ function handleMockMessage(msg: WebviewMessage) {
         if (p.provider === target.provider) p.isActive = p.id === target.id;
       });
       synth.playSwitchChime();
-      showToast(`Kafgir: Switched ${target.provider.toUpperCase()} to [${target.name}]`, '✨');
-      renderApp();
-    }
-  } else if (msg.type === 'switchPreset') {
-    const preset = state.globalPresets.find((pr) => pr.id === msg.payload.presetId);
-    if (preset) {
-      state.activePresetId = preset.id;
-      const { openai, gemini, claude } = preset.profileIds;
-      state.profiles.forEach((p) => {
-        if (p.id === openai || p.id === gemini || p.id === claude) p.isActive = true;
-        else if (
-          (openai && p.provider === 'openai') ||
-          (gemini && p.provider === 'gemini') ||
-          (claude && p.provider === 'claude')
-        ) p.isActive = false;
-      });
-      synth.playSwitchChime();
-      showToast(`Kafgir: Preset Activated: ${preset.name}`, '🚀');
+      showToast(`${PROVIDER_LABEL[target.provider]} switched to ${target.name}.`);
       renderApp();
     }
   } else if (msg.type === 'addAccount' || msg.type === 'signIn') {
-    showToast('Preview: the real extension signs the tool out and waits for you to sign in.', '🔑');
+    showToast('In VS Code this signs the tool out and waits for you to sign in.');
   } else if (msg.type === 'deleteProfile') {
     state.profiles = state.profiles.filter(p => p.id !== msg.payload.profileId);
-    synth.playVenomClick();
-    showToast('Profile deleted', '🗑️');
+    synth.playClick();
+    showToast('Account removed.');
     renderApp();
-  } else if (msg.type === 'scanAccounts') {
-    showToast('Kafgir: Discovered active system accounts!', '🔍');
-  } else if (msg.type === 'restartExtensionHost') {
-    showToast('Extension Host reloaded successfully!', '⚡');
-  } else if (['loadUsage', 'handoff', 'saveRecap'].includes(msg.type)) {
-    showToast('This works inside VS Code, not in the preview.', 'ℹ️');
-  } else if (msg.type === 'cycleCompanion') {
-    showToast('Open Kafgir Stage in the bottom panel to cycle companions.', '✦');
-  } else if (msg.type === 'pickCompanion') {
-    showToast('In VS Code: opens the 13-companion picker & display mode menu.', '👾');
+  } else if (['scanAccounts', 'loadUsage', 'handoff', 'saveRecap'].includes(msg.type)) {
+    showToast('This works inside VS Code, not in the preview.');
   }
 }
 
 // The script is deferred, so the page is ready here.
-{
-  if (boot.standalone) onPreviewMessage(handleMockMessage);
-  initCanvases();
-  companionEngine = new CompanionEngine(synth);
-  renderApp();
-  vscode.postMessage({ type: 'ready' });
-}
+if (boot.standalone) onPreviewMessage(answerPreview);
+initCards();
+companionEngine = new CompanionEngine(synth);
+renderApp();
+vscode.postMessage({ type: 'ready' });

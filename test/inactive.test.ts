@@ -126,8 +126,8 @@ test('status bar: shows the 5-hour window, with both in the tooltip', async () =
   await codexAccounts(HOUR);
   const bar = new StatusBarManager(manager) as any;
   setQuota('active@x.com', { source: 'live', sessionLimit: metric(20), weeklyLimit: metric(67) });
-  assert.match(bar.statusBarItem.text, /C:80%$/);
-  assert.match(bar.statusBarItem.tooltip.value, /5h `80%`.*Weekly `33%`/);
+  assert.match(bar.item.text, /C:80%$/);
+  assert.match(bar.item.tooltip.value, /5h `80%`.*Weekly `33%`/);
   setQuota('active@x.com', { sessionLimit: { ...metric(0), available: false } });
-  assert.match(bar.statusBarItem.text, /C:—$/);
+  assert.match(bar.item.text, /C:—$/);
 });

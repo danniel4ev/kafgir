@@ -4,9 +4,6 @@ import {
   COMPANION_IDS,
   COMPANION_PROVIDER_FAMILIAR,
   COMPANION_ROSTER,
-  formatStatusBarText,
-  getStatusBarFrames,
-  getTickIntervalMs,
   isCompanionId,
   nextCompanionId,
   pickCharacterForContext
@@ -34,12 +31,7 @@ describe('Kafgir Companions roster & sprites', () => {
       groups[meta.group]++;
       assert.ok(meta.name.length > 0);
       assert.ok(meta.quips.length >= 3);
-      assert.ok(meta.ascii.active.length >= 2);
-      assert.ok(meta.ascii.sleepy.length >= 1);
-      assert.ok(meta.ascii.typing.length >= 1);
-      assert.ok(meta.ascii.celebrate.length >= 1);
-      assert.ok(meta.ascii.warning.length >= 1);
-      assert.ok(meta.ascii.critical.length >= 1);
+      assert.ok(meta.face.length > 0);
       for (const frame of ['idle0', 'idle1', 'walk0', 'walk1', 'sleep', 'happy'] as const) {
         assert.equal(meta.frames[frame].length, 12, `${id}.${frame} must have 12 rows`);
         for (const row of meta.frames[frame]) {
@@ -77,16 +69,7 @@ describe('Kafgir Companions roster & sprites', () => {
     assert.equal(pickCharacterForContext('auto', 1, ['claude']), COMPANION_IDS[1]);
   });
 
-  it('formats status bar ASCII frames for every mood and late-night coffee cue', () => {
-    const day = formatStatusBarText({ activeCharacter: 'cat', mood: 'active', isLateNight: false }, 0);
-    const night = formatStatusBarText({ activeCharacter: 'cat', mood: 'active', isLateNight: true }, 0);
-    assert.equal(day, COMPANION_ROSTER.cat.ascii.active[0]);
-    assert.equal(night, `${COMPANION_ROSTER.cat.ascii.active[0]} ☕`);
-    assert.equal(getStatusBarFrames('cat', 'frozen').length, 1);
-    assert.match(formatStatusBarText({ activeCharacter: 'cat', mood: 'sleepy', isLateNight: false }, 0), /z/);
-  });
-
-  it('computes calm/typing/sleepy/frozen/celebrate moods and tick intervals accurately', () => {
+  it('computes calm/typing/sleepy/frozen/celebrate moods', () => {
     const base = {
       now: 1_000_000,
       lastActivityAt: 1_000_000,
@@ -107,9 +90,6 @@ describe('Kafgir Companions roster & sprites', () => {
     assert.equal(computeCompanionMood({ ...base, lastActivityAt: base.now - FROZEN_IDLE_MS, busyProviders: ['claude'] }), 'active');
     assert.equal(computeCompanionMood({ ...base, quotaAlert: 'warning' }), 'warning');
     assert.equal(computeCompanionMood({ ...base, quotaAlert: 'critical' }), 'critical');
-
-    assert.ok(getTickIntervalMs('normal', 'typing') < getTickIntervalMs('normal', 'active'));
-    assert.ok(getTickIntervalMs('lively', 'active') < getTickIntervalMs('calm', 'active'));
   });
 
   it('detects late-night hours properly', () => {
@@ -125,7 +105,7 @@ describe('Kafgir Companions roster & sprites', () => {
     const html = getStageContent(JSON.stringify({ soundEnabled: true }), { script: '', style: '', source: '' });
     assert.match(html, /id="stage-root"/);
     assert.match(html, /id="actors-layer"/);
-    assert.match(html, /id="prop-coffee"/);
+    assert.match(html, /id="prop-pot"/);
     assert.match(html, /id="prop-laptop"/);
     assert.match(html, /id="prop-server"/);
   });

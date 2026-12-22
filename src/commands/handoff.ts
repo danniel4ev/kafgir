@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { availableTools, focusTool, isInside } from './services/agentPanels';
-import { recentSessions, RecentSession, saveHandoff, writeHandoff } from './services/Handoff';
-import { duration, TOOL_NAME } from './shared/forecast';
-import { AIProvider } from './types';
+import { availableTools, focusTool, isInside } from '../services/agentPanels';
+import { recentSessions, RecentSession, saveHandoff, writeHandoff } from '../services/Handoff';
+import { duration } from '../shared/forecast';
+import { TOOL_NAME } from '../shared/providers';
+import { AIProvider } from '../types';
 
 /** Picks a recent session, writes its notes, and offers to continue in another tool. */
 export async function handOff(dir: string, from?: AIProvider): Promise<void> {

@@ -1,7 +1,7 @@
-import type { AIProvider, AgentTurn, CompanionId, CompanionState, TelemetryState } from '../../types';
-import { TOOL_NAME } from '../../shared/forecast';
+import type { AIProvider, AgentTurn, CompanionId, CompanionState, AppState } from '../../types';
 import { isTired } from '../../shared/planner';
 import { currentStreak, levelOf, wornOutfit } from '../../shared/progress';
+import { PROVIDERS, TOOL_NAME } from '../../shared/providers';
 import {
   CELEBRATE_QUIPS,
   COMPANION_IDS,
@@ -13,11 +13,11 @@ import {
 import { reduceMotion, setText } from './dom';
 import { boot, vscode } from './host';
 import { Sprite } from './sprite';
+import { SoundSynth } from './synth';
 
-let state = boot.state as TelemetryState;
+let state = boot.state as AppState;
 const CODE_GLYPHS = ['{}', '0x1', ';', '</>', '[]', '=>', '++'];
 
-const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];
 /** More agents than this are counted, not drawn. */
 const MAX_AGENTS = 6;
 /** How long an agent stays to celebrate a finished turn. */
@@ -47,32 +47,7 @@ function agentOf(provider: AIProvider, t: AgentTurn): Agent {
   return { key: `${provider}:${t.id}`, provider, id: t.id, project, label: t.label, state: t.state === 'waiting' ? 'waiting' : 'working', waitingFor: t.waitingFor };
 }
 
-class ChiptuneSynth {
-  private ctx: AudioContext | null = null;
-
-  chirp(pitch = 1) {
-    if (state && state.soundEnabled === false) return;
-    if (typeof AudioContext === 'undefined') return;
-    if (!this.ctx) this.ctx = new AudioContext();
-    const now = this.ctx.currentTime;
-    const base = 440 * Math.max(0.7, Math.min(1.8, pitch));
-    [base, base * 1.25].forEach((freq, i) => {
-      const t = now + i * 0.045;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t + 0.06);
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.1);
-    });
-  }
-}
-const synth = new ChiptuneSynth();
+const synth = new SoundSynth(state?.soundEnabled !== false);
 
 function pickRand(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -154,7 +129,7 @@ class StagePlayground {
 
     document.getElementById('btn-cycle').addEventListener('click', (e) => {
       e.stopPropagation();
-      synth.chirp(1.2);
+      synth.playCompanionChirp(1.2);
       vscode.postMessage({ type: 'cycleCompanion' });
     });
     this.outfitBtn.addEventListener('click', (e) => {
@@ -182,24 +157,24 @@ class StagePlayground {
     });
 
     // Prop clicks
-    document.getElementById('prop-coffee').addEventListener('click', (e) => {
+    document.getElementById('prop-pot').addEventListener('click', (e) => {
       e.stopPropagation();
-      synth.chirp(1.0);
-      this.spawnAt(e.clientX, this.layer.clientHeight - 28, '☕', '#fbbf24');
+      synth.playCompanionChirp(1.0);
+      this.spawnAt(e.clientX, this.layer.clientHeight - 28, 'نوش جان', '#f6d98f');
     });
     document.getElementById('prop-laptop').addEventListener('click', (e) => {
       e.stopPropagation();
-      synth.chirp(1.3);
-      this.spawnAt(e.clientX, this.layer.clientHeight - 30, '</>', '#00f0ff');
+      synth.playCompanionChirp(1.3);
+      this.spawnAt(e.clientX, this.layer.clientHeight - 30, '</>', '#4fcabd');
     });
     document.getElementById('prop-plant').addEventListener('click', (e) => {
       e.stopPropagation();
-      synth.chirp(1.15);
+      synth.playCompanionChirp(1.15);
       this.spawnAt(e.clientX, this.layer.clientHeight - 26, '♥', '#4ade80');
     });
     document.getElementById('prop-server').addEventListener('click', (e) => {
       e.stopPropagation();
-      synth.chirp(0.95);
+      synth.playCompanionChirp(0.95);
       this.spawnAt(e.clientX, this.layer.clientHeight - 34, '0x1', '#c084fc');
     });
   }
@@ -212,24 +187,17 @@ class StagePlayground {
   }
 
   getDefaultState(): CompanionState {
-    const busy = [];
-    if (state?.skills) {
-      ['openai', 'gemini', 'claude'].forEach((p) => {
-        const rep = state.skills[p];
-        if ((rep?.busySessions || 0) > 0 || rep?.sessions?.some((s) => s.busy)) busy.push(p);
-      });
-    }
+    const busy = PROVIDERS.filter((p) => (state?.skills?.[p]?.busySessions ?? 0) > 0);
     return {
       settings: { mode: 'all', character: 'auto', maxPets: 3, frequency: 'normal', typingReactive: true, speechBubbles: true },
       activeCharacter: 'cat',
       mood: 'active',
-      typingRate: 0,
       isLateNight: new Date().getHours() >= 23 || new Date().getHours() < 5,
       sessionMinutes: 0,
       wellnessTick: 0,
       busyProviders: busy,
       quotaAlert: 'healthy',
-      statusText: busy.length ? (busy[0].toUpperCase() + ' is working!') : 'Chilling on stage'
+      statusText: busy.length ? `${TOOL_NAME[busy[0]]} is working!` : 'Ready'
     };
   }
 
@@ -240,6 +208,7 @@ class StagePlayground {
 
   update(nextState) {
     if (nextState) state = nextState;
+    synth.enabled = state?.soundEnabled !== false;
     const incoming = state?.companions || this.getDefaultState();
     const prev = this.compState;
     this.compState = incoming;
@@ -260,7 +229,7 @@ class StagePlayground {
 
     const lead = COMPANION_ROSTER[incoming.activeCharacter] || COMPANION_ROSTER.cat;
     const count = Math.max(1, incoming.settings.maxPets || 3);
-    setText(this.hudLabel, lead.name + (count > 1 ? ' + Squad' : '') + (incoming.mood === 'sleepy' || incoming.mood === 'frozen' ? ' zZ' : ''));
+    setText(this.hudLabel, lead.name + (count > 1 ? ' and friends' : '') + (incoming.mood === 'sleepy' || incoming.mood === 'frozen' ? ' zZ' : ''));
     const growth = incoming.growth;
     this.outfitBtn.hidden = !growth;
     if (growth) {
@@ -304,7 +273,7 @@ class StagePlayground {
   handleEvent(payload) {
     if (!payload || !this.isStageEnabled()) return;
     if (payload.kind === 'levelUp') {
-      synth.chirp(1.5);
+      synth.playCompanionChirp(1.5);
       this.celebrateAll(payload.text);
     } else if (payload.kind === 'celebrate') {
       this.celebrateAll(payload.text || pickRand(CELEBRATE_QUIPS));
@@ -375,7 +344,7 @@ class StagePlayground {
     if (sig === this.lastSig) return;
     this.lastSig = sig;
 
-    // Preserve positions for existing actors so updates feel seamless
+    // Keep existing actors where they are
     const prevMap = new Map<string, any>(this.actors.map((a) => [a.id, a]));
     const nextActors = [];
     const stageW = Math.max(240, this.layer.clientWidth || 900);
@@ -428,7 +397,7 @@ class StagePlayground {
         .find((x) => x >= 34 && x <= maxX && taken.every((t) => Math.abs(t - x) >= ELBOW_ROOM - 8));
       actor.x = free ?? Math.min(maxX, Math.max(34, actor.x));
       actor.el.style.left = actor.x + 'px';
-      if (!isNew) synth.chirp(1.3);
+      if (!isNew) synth.playCompanionChirp(1.3);
     } else if (agent.state === 'done') {
       this.jump(actor);
       this.spawnParticles(actor, ['✦', '★', '✦']);
@@ -498,11 +467,11 @@ class StagePlayground {
     const pet = (e?: Event) => {
       e?.stopPropagation();
       if (actor.agent) {
-        synth.chirp(1.2);
+        synth.playCompanionChirp(1.2);
         vscode.postMessage({ type: 'openProject', payload: { provider: actor.agent.provider, id: actor.agent.id } });
         return;
       }
-      synth.chirp(meta.pitchOffset || 1.0);
+      synth.playCompanionChirp(meta.pitchOffset || 1.0);
       this.jump(actor);
       this.spawnParticles(actor, ['♥', '✦', '♪']);
       if (this.compState?.settings?.speechBubbles !== false) {
@@ -523,7 +492,7 @@ class StagePlayground {
       const msg = about
         ? agentText(about) + (about.label !== about.project ? ` on “${about.label.slice(0, 40)}”` : '') + ' · click to go there'
         : actor.isFamiliar
-        ? (meta.provider === 'claude' ? 'Claude is working!' : meta.provider === 'gemini' ? 'AntiGravity is working!' : 'Codex is working!')
+        ? `${TOOL_NAME[meta.provider]} is working!`
         : (this.compState?.mood === 'typing' ? meta.name + ' · typing fast!' : this.compState?.mood === 'sleepy' ? meta.name + ' · napping zZ' : meta.name);
       this.showBubble(actor, msg, 0, true);
     });
@@ -546,7 +515,7 @@ class StagePlayground {
     el.style.left = x + 'px';
     this.layer.appendChild(el);
     this.snack = { x, el, until: Date.now() + 9000 };
-    synth.chirp(1.45);
+    synth.playCompanionChirp(1.45);
     this.actors.filter((a) => !a.agent).forEach((a) => {
       a.pauseUntil = 0;
       a.moving = true;
@@ -571,7 +540,7 @@ class StagePlayground {
     const p = document.createElement('span');
     p.className = 'particle';
     p.textContent = sym;
-    p.style.color = color || '#00ff88';
+    p.style.color = color || '#4fcabd';
     p.style.left = Math.max(8, clientX - 6) + 'px';
     p.style.top = Math.max(12, y - 10) + 'px';
     p.style.setProperty('--dx', ((Math.random() - 0.5) * 28).toFixed(0) + 'px');
@@ -711,7 +680,7 @@ class StagePlayground {
       }
     }
 
-    // Move companions end-to-end across the ENTIRE bottom panel
+    // Move companions end-to-end across the panel
     const speedMult = this.snack ? 2.15 : mood === 'typing' ? 1.5 : freq === 'lively' ? 1.3 : freq === 'calm' ? 0.72 : 1.0;
     if (mood !== 'sleepy') {
       for (const a of this.actors) {
@@ -726,7 +695,7 @@ class StagePlayground {
             this.snack = null;
             this.jump(a);
             this.spawnParticles(a, ['✦', '♥', '+1']);
-            synth.chirp(a.meta.pitchOffset || 1.15);
+            synth.playCompanionChirp(a.meta.pitchOffset || 1.15);
             if (this.compState.settings.speechBubbles) this.showBubble(a, 'nom nom!', 2200);
             this.spawnAt(sx, this.layer.clientHeight - 24, '★', '#facc15');
             continue;
@@ -770,7 +739,7 @@ class StagePlayground {
       }
     }
 
-    // Ambient floating code firefly
+    // Now and then a bit of code floats up
     if (wall > this.nextGlyphAt && this.actors.length && mood !== 'sleepy') {
       const gap = mood === 'typing' ? 1800 : freq === 'lively' ? 4200 : 8000;
       this.nextGlyphAt = wall + gap + Math.random() * 2000;
@@ -784,7 +753,7 @@ const stage = new StagePlayground();
 window.addEventListener('message', (event) => {
   const msg = event.data;
   if (!msg) return;
-  if (msg.type === 'telemetryUpdate') stage.update(msg.payload);
+  if (msg.type === 'stateUpdate') stage.update(msg.payload);
   else if (msg.type === 'companionEvent') stage.handleEvent(msg.payload);
   else if (msg.type === 'switchSuccess') stage.handleEvent({ kind: 'celebrate' });
 });

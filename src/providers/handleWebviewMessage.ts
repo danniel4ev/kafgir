@@ -4,42 +4,41 @@ import { QuotaTracker } from '../services/QuotaTracker';
 import { openProject } from '../services/agentPanels';
 import { UsageLedger } from '../services/UsageLedger';
 import { saveRecap } from './saveRecap';
-import { AIProvider, ExtensionMessage, WebviewMessage } from '../types';
+import { isProvider } from '../shared/providers';
+import { ExtensionMessage, WebviewMessage } from '../types';
 
-const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];
 /** Read on demand, and shared so the sidebar and dashboard don't each parse the logs. */
 const usageLedger = new UsageLedger();
-const isProvider = (v: unknown): v is AIProvider => PROVIDERS.includes(v as AIProvider);
 
-/** Shared by the sidebar view and the full dashboard panel. */
+/** Shared by the sidebar, the dashboard and the Stage. */
 export async function handleWebviewMessage(
   msg: WebviewMessage,
   post: (m: ExtensionMessage) => void,
   accountManager: AccountManager,
   quotaTracker: QuotaTracker
 ): Promise<void> {
-  const sendTelemetry = () => post({ type: 'telemetryUpdate', payload: accountManager.getTelemetryState() });
+  const sendState = () => post({ type: 'stateUpdate', payload: accountManager.getAppState() });
 
   switch (msg.type) {
     case 'ready':
-      sendTelemetry();
+      sendState();
       break;
 
     case 'scanAccounts': {
       const res = await accountManager.syncAll();
       await quotaTracker.refreshAll();
-      sendTelemetry();
-      post({ type: 'scanSuccess', payload: { message: `Found ${res.count} signed-in account(s).` } });
+      sendState();
+      post({ type: 'scanSuccess', payload: { message: `Found ${res.count} signed-in ${res.count === 1 ? 'account' : 'accounts'}.` } });
       break;
     }
 
     case 'switchAccount': {
       const res = await accountManager.switchAccount(msg.payload?.profileId);
-      sendTelemetry();
+      sendState();
       if (res.success) {
         post({ type: 'switchSuccess', payload: { message: res.message } });
       } else if (res.requiresAuth && res.profile) {
-        post({ type: 'notification', payload: { message: res.message, icon: '⚠️' } });
+        post({ type: 'notification', payload: { message: res.message } });
         const pick = await vscode.window.showWarningMessage(`Kafgir: ${res.message}`, 'Sign In');
         if (pick === 'Sign In') {
           await accountManager.beginAddAccount(res.profile.provider, { profileId: res.profile.id });
@@ -54,7 +53,7 @@ export async function handleWebviewMessage(
     case 'addAccount': {
       if (!isProvider(msg.payload?.provider)) break;
       await accountManager.beginAddAccount(msg.payload.provider, { nickname: msg.payload?.name });
-      sendTelemetry();
+      sendState();
       break;
     }
 
@@ -62,33 +61,20 @@ export async function handleWebviewMessage(
       const profile = accountManager.getProfile(msg.payload?.profileId);
       if (!profile) break;
       await accountManager.beginAddAccount(profile.provider, { profileId: profile.id });
-      sendTelemetry();
+      sendState();
       break;
     }
 
     case 'cancelLogin': {
       if (isProvider(msg.payload?.provider)) await accountManager.cancelLogin(msg.payload.provider);
-      sendTelemetry();
+      sendState();
       break;
     }
 
     case 'deleteProfile': {
       const res = await accountManager.deleteProfile(msg.payload?.profileId);
-      sendTelemetry();
-      post({ type: 'notification', payload: { message: res.message, icon: res.success ? '🗑️' : '⚠️' } });
-      break;
-    }
-
-    case 'updateProfile': {
-      accountManager.updateProfile(msg.payload?.id, msg.payload?.updates ?? {});
-      sendTelemetry();
-      break;
-    }
-
-    case 'switchPreset': {
-      const res = await accountManager.switchPreset(msg.payload?.presetId);
-      sendTelemetry();
-      post({ type: res.success ? 'switchSuccess' : 'notification', payload: { message: res.message, icon: '⚠️' } });
+      sendState();
+      post({ type: 'notification', payload: { message: res.message } });
       break;
     }
 
@@ -97,7 +83,7 @@ export async function handleWebviewMessage(
         quotaTracker.refreshAll(),
         vscode.commands.executeCommand('kafgir.refreshSkills').then(undefined, () => undefined)
       ]);
-      sendTelemetry();
+      sendState();
       break;
 
     case 'enableClaudeLiveUsage':
@@ -108,19 +94,13 @@ export async function handleWebviewMessage(
       await accountManager.restartExtensionHost();
       break;
 
-    case 'openExternalUrl':
-      if (typeof msg.payload?.url === 'string' && /^https:\/\//.test(msg.payload.url)) {
-        vscode.env.openExternal(vscode.Uri.parse(msg.payload.url));
-      }
-      break;
-
     case 'loadUsage':
       post({ type: 'usageReport', payload: await usageLedger.report() });
       break;
 
     case 'openProject':
       if (isProvider(msg.payload?.provider)) {
-        await openProject(accountManager.getTelemetryState(), msg.payload.provider, String(msg.payload.id));
+        await openProject(accountManager.getAppState(), msg.payload.provider, String(msg.payload.id));
       }
       break;
 
@@ -152,10 +132,6 @@ export async function handleWebviewMessage(
 
     case 'companionInteract':
       await vscode.commands.executeCommand('kafgir.companionInteract');
-      break;
-
-    case 'openStage':
-      await vscode.commands.executeCommand('kafgir.openStage');
       break;
   }
 }

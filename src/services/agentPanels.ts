@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { TOOL_NAME } from '../shared/forecast';
-import { AIProvider, TelemetryState } from '../types';
+import { TOOL_NAME } from '../shared/providers';
+import { AIProvider, AppState } from '../types';
 
 /** What brings each tool's panel to the front, best first. */
 const FOCUS: Record<AIProvider, string[]> = {
@@ -30,7 +30,7 @@ export const isInside = (dir: string, folder: string): boolean => {
 };
 
 /** Goes to where an agent is working: its panel when the project is open here, its own window otherwise. */
-export async function openProject(state: TelemetryState, provider: AIProvider, id: string): Promise<void> {
+export async function openProject(state: AppState, provider: AIProvider, id: string): Promise<void> {
   // The page only names a session; the folder always comes from what Kafgir itself found.
   const turn = state.skills?.[provider]?.turns?.find((t) => t.id === id);
   if (!turn) return;

@@ -11,9 +11,10 @@ import {
   GlobalPreset,
   PendingLoginInfo,
   ProviderQuota,
-  TelemetryState
+  AppState
 } from '../types';
-import { adapters, AuthBundle, PROVIDERS } from './auth/adapters';
+import { PROVIDER_LABEL, PROVIDERS } from '../shared/providers';
+import { adapters, AuthBundle } from './auth/adapters';
 import { CredentialVault } from './auth/CredentialVault';
 import { ensureDir, readJson, removeFile, shortHash, writeFileAtomic } from './auth/fsUtil';
 import { agyCurrentUser } from './auth/agyHub';
@@ -43,37 +44,24 @@ interface PendingLogin extends PendingLoginInfo {
 export interface OpResult {
   success: boolean;
   message: string;
+  /** The account was signed in already, so nothing was changed. */
+  unchanged?: boolean;
   requiresAuth?: boolean;
   profile?: AccountProfile;
 }
 
-export const PROVIDER_LABEL: Record<AIProvider, string> = {
-  openai: 'Codex',
-  gemini: 'AntiGravity',
-  claude: 'Claude Code'
-};
-
 const PLACEHOLDER_EMAIL = /^developer@(gmail\.com|openai\.com|claude\.ai|account\.com)$/i;
 
 export function defaultQuota(provider: AIProvider, plan?: string): ProviderQuota {
-  const now = Date.now();
   const planName = plan || (provider === 'claude' ? 'Claude' : provider === 'openai' ? 'ChatGPT' : 'Google account');
   const none = { remainingPercent: 0, usedPercent: 0, resetLabel: 'No data', available: false };
   return {
     sessionLimit: { name: provider === 'claude' ? 'Session (5h)' : '5-Hour Limit', ...none },
     weeklyLimit: { name: provider === 'claude' ? 'Weekly (7d)' : 'Weekly Limit', ...none },
     planName,
-    remainingQuotaLabel: 'No usage data',
     source: 'none',
-    requestsLimit: 2000,
-    requestsRemaining: 2000,
-    tokensLimit: 1_000_000,
-    tokensRemaining: 1_000_000,
-    resetTimeRemaining: 'Live',
-    resetTimestamp: now + 5 * 3600_000,
     history: [],
-    status: 'healthy',
-    tierName: planName
+    status: 'healthy'
   };
 }
 
@@ -96,7 +84,7 @@ export class AccountManager implements vscode.Disposable {
   /** Fires once a switched (or newly added) account is confirmed active, so quotas can refresh. */
   public readonly onDidSwitch = this.onDidSwitchEmitter.event;
 
-  private readonly onDidUpdateEmitter = new vscode.EventEmitter<TelemetryState>();
+  private readonly onDidUpdateEmitter = new vscode.EventEmitter<AppState>();
   public readonly onDidUpdate = this.onDidUpdateEmitter.event;
 
   constructor(private readonly context?: vscode.ExtensionContext) {
@@ -131,7 +119,7 @@ export class AccountManager implements vscode.Disposable {
     this.onDidActivityEmitter.dispose();
   }
 
-  // ───────────────────────── state ─────────────────────────
+  // --- state ---
 
   /** All mutations run one at a time; several clicks can't interleave file writes. */
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -206,10 +194,10 @@ export class AccountManager implements vscode.Disposable {
   }
 
   private notifyUpdate(): void {
-    if (!this.disposed) this.onDidUpdateEmitter.fire(this.getTelemetryState());
+    if (!this.disposed) this.onDidUpdateEmitter.fire(this.getAppState());
   }
 
-  // ───────────────────────── live login ⇄ vault ─────────────────────────
+  // --- live login ⇄ vault ---
 
   private findByEmail(provider: AIProvider, email: string): AccountProfile | undefined {
     const e = email.toLowerCase();
@@ -249,11 +237,9 @@ export class AccountManager implements vscode.Disposable {
         provider,
         email: who.email,
         tier: who.plan || defaultQuota(provider).planName,
-        avatarSeed: id,
         isActive: false,
         hasLogin: false,
-        quota: defaultQuota(provider, who.plan),
-        lastUsedTimestamp: Date.now()
+        quota: defaultQuota(provider, who.plan)
       };
       this.profiles.push(profile);
     }
@@ -266,7 +252,7 @@ export class AccountManager implements vscode.Disposable {
     profile.hasLogin = true;
     if (who.plan) {
       profile.tier = who.plan;
-      profile.quota = { ...profile.quota, planName: who.plan, tierName: who.plan };
+      profile.quota = { ...profile.quota, planName: who.plan };
     }
     this.setActive(provider, profile.id);
     return profile;
@@ -293,7 +279,7 @@ export class AccountManager implements vscode.Disposable {
     });
   }
 
-  // ───────────────────────── switching ─────────────────────────
+  // --- switching ---
 
   /**
    * Switch = save the live login, put the target's saved login in its place, verify it,
@@ -301,7 +287,7 @@ export class AccountManager implements vscode.Disposable {
    */
   public async switchAccount(profileId: string, opts: { restart?: boolean } = {}): Promise<OpResult> {
     const result = await this.exclusive(() => this.switchUnlocked(profileId));
-    if (result.success && opts.restart !== false && !result.message.includes('already')) {
+    if (result.success && opts.restart !== false && !result.unchanged) {
       await this.applyToExtensions();
     }
     return result;
@@ -320,7 +306,7 @@ export class AccountManager implements vscode.Disposable {
     await this.syncLiveUnlocked(provider);
     if (target.isActive) {
       this.saveState();
-      return { success: true, message: `${label} is already using ${target.email}.` };
+      return { success: true, unchanged: true, message: `${label} is already using ${target.email}.` };
     }
 
     // 2. Load the target's saved login.
@@ -373,9 +359,8 @@ export class AccountManager implements vscode.Disposable {
     await writeFileAtomic(this.confirmPath(provider), JSON.stringify({ email: target.email, at: Date.now() }));
 
     this.setActive(provider, target.id);
-    target.lastUsedTimestamp = Date.now();
     target.activeSince = Date.now();
-    target.quota = { ...target.quota, ...defaultQuota(provider, target.tier), tokensLimit: target.quota?.tokensLimit ?? 1_000_000 };
+    target.quota = { ...target.quota, ...defaultQuota(provider, target.tier) };
     this.saveState();
     return { success: true, message: `${label} switched to ${target.name} (${target.email}).` };
   }
@@ -402,7 +387,7 @@ export class AccountManager implements vscode.Disposable {
       const res = await this.switchAccount(id, { restart: false });
       if (res.success) {
         done.push(PROVIDER_LABEL[provider]);
-        if (!res.message.includes('already')) changed = true;
+        if (!res.unchanged) changed = true;
       } else {
         failed.push(`${PROVIDER_LABEL[provider]} (${res.message})`);
       }
@@ -487,7 +472,7 @@ export class AccountManager implements vscode.Disposable {
     this.onDidSwitchEmitter.fire(provider);
   }
 
-  // ───────────────────────── adding accounts ─────────────────────────
+  // --- adding accounts ---
 
   private pendingPath(provider: AIProvider): string {
     return path.join(this.rootDir, `pending-login-${provider}.json`);
@@ -659,7 +644,6 @@ export class AccountManager implements vscode.Disposable {
         const profile = await this.syncLiveUnlocked(provider);
         if (!profile) return 'waiting' as const;
         if (!existed && pending.nickname) profile.name = pending.nickname;
-        profile.lastUsedTimestamp = Date.now();
         profile.activeSince = Date.now();
         this.rebuildDefaultPresets();
         this.saveState();
@@ -739,7 +723,7 @@ export class AccountManager implements vscode.Disposable {
     if (pick === 'Restart Extensions') await this.restartExtensionHost();
   }
 
-  // ───────────────────────── profile CRUD ─────────────────────────
+  // --- profile CRUD ---
 
   public getProfiles(): AccountProfile[] {
     return [...this.profiles];
@@ -766,14 +750,12 @@ export class AccountManager implements vscode.Disposable {
     return this.presets.find((pr) => pr.id === this.activePresetId);
   }
 
-  /** Only cosmetic fields can be edited; identity and login state come from the real login. */
+  /** Only the name and quota can be edited; identity and login state come from the real login. */
   public updateProfile(id: string, updates: Partial<AccountProfile>): boolean {
     this.readStateFromDisk();
     const profile = this.profiles.find((p) => p.id === id);
     if (!profile) return false;
     if (typeof updates.name === 'string' && updates.name.trim()) profile.name = updates.name.trim();
-    if (typeof updates.notes === 'string') profile.notes = updates.notes;
-    if (typeof updates.colorAccent === 'string') profile.colorAccent = updates.colorAccent;
     if (updates.quota) {
       const quota = { ...profile.quota, ...updates.quota };
       profile.quota = { ...quota, history: withSample(profile.quota?.history, quota) };
@@ -812,16 +794,15 @@ export class AccountManager implements vscode.Disposable {
     this.presets = [
       {
         id: 'preset-primary',
-        name: 'Primary System Suite',
-        description: 'Accounts signed in on this machine',
-        icon: 'briefcase',
+        name: 'My accounts',
+        description: 'The accounts that were signed in when Kafgir first started',
         profileIds: ids
       }
     ];
     this.activePresetId = 'preset-primary';
   }
 
-  // ───────────────────────── extensions ─────────────────────────
+  // --- extensions ---
 
   /** Restarts extensions (if enabled) so the tools read their new login. */
   private async applyToExtensions(): Promise<void> {
@@ -847,7 +828,7 @@ export class AccountManager implements vscode.Disposable {
     }
   }
 
-  private skillReports: TelemetryState['skills'] = {};
+  private skillReports: AppState['skills'] = {};
   private activityKey = '';
   private activitySentAt = 0;
   private readonly onDidActivityEmitter = new vscode.EventEmitter<ActivityState>();
@@ -855,9 +836,9 @@ export class AccountManager implements vscode.Disposable {
   public readonly onDidActivity = this.onDidActivityEmitter.event;
 
   /** Live skill activity lives only in memory; it's re-read from the tools' own session logs. */
-  public setSkillReports(reports: TelemetryState['skills']): void {
+  public setSkillReports(reports: AppState['skills']): void {
     // Timestamps move on every poll while an agent works; only what the views print is a change.
-    const shown = (r: TelemetryState['skills']) =>
+    const shown = (r: AppState['skills']) =>
       JSON.stringify(r, (k, v) => (k === 'lastActivity' || k === 'activeAt' ? undefined : v));
     const changed = shown(reports) !== shown(this.skillReports);
     this.skillReports = reports;
@@ -885,7 +866,7 @@ export class AccountManager implements vscode.Disposable {
     this.companionProvider = fn;
   }
 
-  public getTelemetryState(): TelemetryState {
+  public getAppState(): AppState {
     const config = vscode.workspace.getConfiguration('kafgir');
     let pendingLogin: PendingLoginInfo | undefined;
     for (const p of PROVIDERS) {
@@ -897,11 +878,8 @@ export class AccountManager implements vscode.Disposable {
     }
     return {
       profiles: this.profiles,
-      globalPresets: this.presets,
-      activePresetId: this.activePresetId,
-      lastUpdated: Date.now(),
       soundEnabled: config.get<boolean>('soundEffects', true),
-      fieryIntensity: config.get<'adaptive' | 'hyper' | 'calm' | 'minimal'>('fieryIntensity', 'adaptive'),
+      fieryIntensity: config.get<AppState['fieryIntensity']>('fieryIntensity', 'adaptive'),
       isDevelopment: this.context?.extensionMode === vscode.ExtensionMode.Development,
       pendingLogin,
       skills: this.skillReports,
@@ -911,7 +889,7 @@ export class AccountManager implements vscode.Disposable {
     };
   }
 
-  // ───────────────────────── migration from v1 ─────────────────────────
+  // --- migration from v1 ---
 
   /**
    * v1 kept tokens (and API keys) inside profiles.json. Move any real login into the
@@ -970,10 +948,6 @@ export class AccountManager implements vscode.Disposable {
   /** Kafgir's own folder, shared by every window. */
   public getDataDir(): string {
     return this.rootDir;
-  }
-
-  public getVaultRoot(): string {
-    return path.join(this.rootDir, 'vault');
   }
 }
 

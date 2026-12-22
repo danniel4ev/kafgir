@@ -21,10 +21,17 @@ export const window = {
   createStatusBarItem: () => ({ show: () => undefined, dispose: () => undefined })
 };
 export const workspace = {
-  getConfiguration: () => ({ get: (_k: string, fallback: unknown) => fallback }),
+  getConfiguration: (section = '') => ({
+    get: (_k: string, fallback: unknown) => fallback,
+    inspect: (k: string) => ({ globalValue: settings[`${section}.${k}`] }),
+    update: async (k: string, v: unknown) => void (settings[`${section}.${k}`] = v)
+  }),
   onDidChangeConfiguration: () => ({ dispose: () => undefined }),
   onDidChangeTextDocument: () => ({ dispose: () => undefined })
 };
+/** What a test pretends is in settings.json, by full key. */
+export const settings: Record<string, unknown> = {};
+export const extensions = { getExtension: (_id: string): unknown => undefined };
 export const commands = { getCommands: async () => [], executeCommand: nothing };
 export const StatusBarAlignment = { Left: 1, Right: 2 };
 export const ConfigurationTarget = { Global: 1, Workspace: 2, WorkspaceFolder: 3 };

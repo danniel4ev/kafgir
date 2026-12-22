@@ -1,13 +1,4 @@
-import { AIProvider, CompanionFrequency, CompanionId, CompanionMood, CompanionState } from '../types';
-
-export interface CompanionAsciiFrames {
-  active: string[];
-  typing: string[];
-  sleepy: string[];
-  celebrate: string[];
-  warning: string[];
-  critical: string[];
-}
+import { AIProvider, CompanionId } from '../types';
 
 export interface CompanionMeta {
   id: CompanionId;
@@ -17,7 +8,8 @@ export interface CompanionMeta {
   tagline: string;
   accent: string;
   pitchOffset: number;
-  ascii: CompanionAsciiFrames;
+  /** Text version, for menus. */
+  face: string;
   quips: string[];
   /** Palette mapping single-char keys in the 12x12 pixel grids to hex colors. */
   palette: Record<string, string>;
@@ -55,16 +47,16 @@ export const COMPANION_PROVIDER_FAMILIAR: Record<AIProvider, CompanionId> = {
 };
 
 export const WELLNESS_QUIPS = [
-  'hydrate? 💧',
+  'hydrate?',
   'stretch shoulders!',
   'eyes off screen 20s',
-  'coffee refill? ☕',
+  'coffee refill?',
   'posture check!',
   'quick sip of water'
 ];
 
 export const LATE_NIGHT_QUIPS = [
-  'night owl mode 🌙',
+  'night owl mode',
   'coffee keeps us alive',
   'commit before sleep!',
   'quiet hours, sharp code',
@@ -72,7 +64,7 @@ export const LATE_NIGHT_QUIPS = [
 ];
 
 export const CELEBRATE_QUIPS = [
-  'switched! ✨',
+  'switched!',
   'fresh account ready!',
   'gg, swap complete!',
   'power-up loaded!'
@@ -83,17 +75,10 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     id: 'cat',
     name: 'Pixel Cat',
     group: 'animal',
-    tagline: 'Naps on warm keyboards & paws at stray semicolons.',
+    tagline: 'Naps on warm keyboards and paws at stray semicolons.',
     accent: '#00ff88',
     pitchOffset: 1.15,
-    ascii: {
-      active: ['(=^･ω･^=)', '(=^･ω･^=)ﾉ', '(=^･-･^=)', '(=^･ω･^=)♪'],
-      typing: ['(=`ω´=)⌨', '(=^･ω･^=)»', '(=✧ω✧=)⌨'],
-      sleepy: ['(=^-ω-^=)z', '(=^-ω-^=) zZ'],
-      celebrate: ['\\(=^･ω･^=)/', '(=^✧ω✧^=)✦'],
-      warning: ['(=^•ㅅ•^=)!', '(=^･_･^=)?'],
-      critical: ['(=;ω;=)!', '(=°Д°=)!']
-    },
+    face: '(=^･ω･^=)',
     quips: ['purr... 0 errors', 'pawed a bug', 'git commit -m "meow"', 'nap then ship', 'keyboard is warm'],
     palette: {
       K: '#1e293b',
@@ -198,14 +183,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: 'Sharp ears, cyan visor, fast refactors.',
     accent: '#ff8a1f',
     pitchOffset: 1.25,
-    ascii: {
-      active: ['^•ﻌ•^', '^•ﻌ•^ﾉ', '^•-•^', '^•ﻌ•^✦'],
-      typing: ['^ò_ó^⌨', '^•ﻌ•^»', '^✧ﻌ✧^⌨'],
-      sleepy: ['^-ﻌ-^z', '^-ﻌ-^ zZ'],
-      celebrate: ['\\^✧ﻌ✧^/', '^•ﻌ•^✦'],
-      warning: ['^•_•^!', '^o_o^?'],
-      critical: ['^;_;^!', '^>_<^!']
-    },
+    face: '^•ﻌ•^',
     quips: ['zero-latency vibe', 'shipped cleanly', 'visor locked on', 'tail-call optimized', 'clean diff!'],
     palette: {
       K: '#1f2937',
@@ -309,14 +287,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: 'Explain the bug to me out loud. Quack.',
     accent: '#fbbc04',
     pitchOffset: 1.4,
-    ascii: {
-      active: ['<(o )__', '<(• )~', '<(o )>', '<(-)__'],
-      typing: ['<(o )⌨', '<(• )»', '<(✧ )⌨'],
-      sleepy: ['<(- )z', '<(- ) zZ'],
-      celebrate: ['\\<(o )/', '<(✧ )✦'],
-      warning: ['<(o )!', '<(O )?'],
-      critical: ['<(X )!', '<(; )!']
-    },
+    face: '<(o )__',
     quips: ['quack! check line 1', 'tried restarting?', 'explain it slowly', 'rubber duck approved', 'classic off-by-one'],
     palette: {
       K: '#1e293b',
@@ -417,17 +388,10 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     id: 'shiba',
     name: 'Sleepy Shiba',
     group: 'animal',
-    tagline: 'Cozy vibes, warm cheeks, loyal co-pilot.',
+    tagline: 'Loyal, and likes a treat after every deploy.',
     accent: '#fbbf24',
     pitchOffset: 1.0,
-    ascii: {
-      active: ['ʕ•ᴥ•ʔ', 'ʕ•ᴥ•ʔﾉ', 'ʕ-ᴥ-ʔ', 'ʕ•ᴥ•ʔ♡'],
-      typing: ['ʕ•ᴥ•ʔ⌨', 'ʕ`ᴥ´ʔ»', 'ʕ✧ᴥ✧ʔ⌨'],
-      sleepy: ['ʕ-ᴥ-ʔz', 'ʕ-ᴥ-ʔ zZ'],
-      celebrate: ['\\ʕ✧ᴥ✧ʔ/', 'ʕ•ᴥ•ʔ✦'],
-      warning: ['ʕ•_•ʔ!', 'ʕ°ᴥ°ʔ?'],
-      critical: ['ʕ;ᴥ;ʔ!', 'ʕ>_<ʔ!']
-    },
+    face: 'ʕ•ᴥ•ʔ',
     quips: ['much code, very wow', 'good boy compiled!', 'treat after deploy?', 'boop the snoot', 'cozy debugging'],
     palette: {
       K: '#292524',
@@ -531,14 +495,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: 'Smile through the stack trace.',
     accent: '#f472b6',
     pitchOffset: 1.35,
-    ascii: {
-      active: ['(=•ᴗ•=)', '(=•ᴗ•=)ﾉ', '(=•-•=)', '(=•ᴗ•=)♡'],
-      typing: ['(=•ᴗ•=)⌨', '(=•ᴗ•=)»', '(=✧ᴗ✧=)⌨'],
-      sleepy: ['(=-ᴗ-=)z', '(=-ᴗ-=) zZ'],
-      celebrate: ['\\(=✧ᴗ✧=)/', '(=•ᴗ•=)✦'],
-      warning: ['(=•o•=)!', '(=°_°=)?'],
-      critical: ['(=;o;=)!', '(=>_<=)!']
-    },
+    face: '(=•ᴗ•=)',
     quips: ['bloop! tests green', 'no thoughts, just code', 'frills at full glow', 'keep swimming!', 'calm vibes only'],
     palette: {
       K: '#3f1d2e',
@@ -642,14 +599,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: 'Retro platformer bot hopping over blockers.',
     accent: '#ef4444',
     pitchOffset: 1.1,
-    ascii: {
-      active: ['[▀■_■]', '[▀■_■]^', '[▀-_-]', '[▀■_■]!'],
-      typing: ['[▀■_■]⌨', '[▀^_ ^]»', '[▀✧_✧]⌨'],
-      sleepy: ['[▀-_-]z', '[▀-_-] zZ'],
-      celebrate: ['\\[▀✧_✧]/', '[▀■_■]★'],
-      warning: ['[▀o_o]!', '[▀•_•]?'],
-      critical: ['[▀X_X]!', '[▀;_;]!']
-    },
+    face: '[▀■_■]',
     quips: ['boing! 1-UP', 'jumped that bug', 'star power ready', 'level cleared!', 'speedrun PR'],
     palette: {
       K: '#111827',
@@ -751,17 +701,10 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     id: 'slime',
     name: 'Slime Blob',
     group: 'retro',
-    tagline: 'Squishy RPG buddy glowing in your IDE.',
+    tagline: 'Squishy. Absorbs bugs.',
     accent: '#22d3ee',
     pitchOffset: 1.3,
-    ascii: {
-      active: ['( •‿• )', '( ◠‿◠ )', '( •-• )', '( •‿• )~'],
-      typing: ['( •‿• )⌨', '( >‿< )»', '( ✧‿✧ )⌨'],
-      sleepy: ['( -‿- )z', '( -‿- ) zZ'],
-      celebrate: ['\\( ✧‿✧ )/', '( ◠‿◠ )✦'],
-      warning: ['( •_• )!', '( °o° )?'],
-      critical: ['( ;_; )!', '( >_< )!']
-    },
+    face: '( •‿• )',
     quips: ['blorb! +5 XP', 'squishy but fast', 'no bugs absorbed', 'level up!', 'jiggle physics on'],
     palette: {
       K: '#0f172a',
@@ -865,14 +808,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: 'Floating silently through late-night diffs.',
     accent: '#a78bfa',
     pitchOffset: 1.5,
-    ascii: {
-      active: ['ᗣ(o.o)', 'ᗣ(o.o)~', 'ᗣ(-.-)', 'ᗣ(•.•)'],
-      typing: ['ᗣ(o.o)⌨', 'ᗣ(>.<)»', 'ᗣ(✧.✧)⌨'],
-      sleepy: ['ᗣ(-.-)z', 'ᗣ(-.-) zZ'],
-      celebrate: ['\\ᗣ(✧.✧)/', 'ᗣ(o.o)✦'],
-      warning: ['ᗣ(O.O)!', 'ᗣ(•_•)?'],
-      critical: ['ᗣ(X.X)!', 'ᗣ(;.;)!']
-    },
+    face: 'ᗣ(o.o)',
     quips: ['boo! unused var', 'haunting old TODOs', 'spooky fast build', 'no ghost code here', 'floating past bugs'],
     palette: {
       K: '#1e1b4b',
@@ -976,14 +912,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: '8-bit pixel classic guarding your rate limits.',
     accent: '#9d4edd',
     pitchOffset: 0.9,
-    ascii: {
-      active: ['/-_-\\', '\\-_-/', '/o_o\\', '👾'],
-      typing: ['/o_o\\⌨', '\\✧_✧/»', '/■_■\\⌨'],
-      sleepy: ['/-_-\\z', '/-_-\\ zZ'],
-      celebrate: ['\\✧_✧/✦', '/^_ ^\\★'],
-      warning: ['/O_O\\!', '\\!_!/'],
-      critical: ['/X_X\\!', '\\;_;/!']
-    },
+    face: '/-_-\\',
     quips: ['pew pew! linted', 'wave 0x0A cleared', 'high score mindset', 'arcade mode on', 'pixels aligned'],
     palette: {
       K: '#09090b',
@@ -1086,14 +1015,7 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     tagline: 'Shields prod from regressions.',
     accent: '#e2e8f0',
     pitchOffset: 0.85,
-    ascii: {
-      active: ['[=•_•]†', '[=•_•]⚔', '[=-_-]†', '[=•_•]🛡'],
-      typing: ['[=•_•]⌨', '[=ò_ó]⚔', '[=✧_✧]⌨'],
-      sleepy: ['[=-_-]z', '[=-_-] zZ'],
-      celebrate: ['\\[=✧_✧]⚔', '[=•_•]★'],
-      warning: ['[=O_O]!', '[=•_•]🛡!'],
-      critical: ['[=X_X]!', '[=;_;]⚔!']
-    },
+    face: '[=•_•]†',
     quips: ['prod is defended', 'for clean commits!', 'shield wall: tests', 'bug vanquished', 'onward, dev!'],
     palette: {
       K: '#0f172a',
@@ -1197,17 +1119,10 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     name: 'Silver Codex Bot',
     group: 'familiar',
     provider: 'openai',
-    tagline: 'GPT Codex familiar. Calm, crisp, silver glow.',
+    tagline: 'Codex’s familiar. Calm and silver.',
     accent: '#e2e8f0',
     pitchOffset: 1.05,
-    ascii: {
-      active: ['[•_•]', '[•_•]o', '[-_-]', '[•_•]~'],
-      typing: ['[▪_▪]⌨', '[°_°]»', '[✧_✧]⌨'],
-      sleepy: ['[-_-]z', '[-_-] zZ'],
-      celebrate: ['\\[✧_✧]/', '[•_•]✦'],
-      warning: ['[o_o]!', '[!_!]'],
-      critical: ['[x_x]!', '[;_ ;]!']
-    },
+    face: '[•_•]',
     quips: ['Codex standing by', 'AST parsed cleanly', 'context synced', 'silver pulse steady', 'ready to patch!'],
     palette: {
       K: '#0f172a',
@@ -1309,17 +1224,10 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     name: 'Rainbow AGY Bird',
     group: 'familiar',
     provider: 'gemini',
-    tagline: 'AntiGravity familiar soaring across workspaces.',
+    tagline: 'AntiGravity’s familiar. Never lands for long.',
     accent: '#4285f4',
     pitchOffset: 1.45,
-    ascii: {
-      active: ['(^>^)', '(~>^)', '(- > -)', '(^>^)♪'],
-      typing: ['(^>^)⌨', '(✧>^)»', '(•>•)⌨'],
-      sleepy: ['(->-)z', '(->-) zZ'],
-      celebrate: ['\\(✧>✧)/', '(^>^)✦'],
-      warning: ['(o>o)!', '(•>?)'],
-      critical: ['(x>x)!', '(;>;)!']
-    },
+    face: '(^>^)',
     quips: ['AntiGravity lifted!', 'zero-G context', 'flying smooth', 'blue/gold/green go!', 'birdseye diff view'],
     palette: {
       K: '#0f172a',
@@ -1422,17 +1330,10 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     name: 'Coral Claude Crab',
     group: 'familiar',
     provider: 'claude',
-    tagline: 'Claude Code familiar snipping edge cases.',
+    tagline: 'Claude Code’s familiar. Snips edge cases.',
     accent: '#d97757',
     pitchOffset: 1.2,
-    ascii: {
-      active: ['(V)•ᴗ•(V)', '(v)•ᴗ•(v)', '(V)-ᴗ-(V)', '(V)•ᴗ•(V)♪'],
-      typing: ['(V)•ᴗ•(V)⌨', '(V)`ᴗ´(V)»', '(V)✧ᴗ✧(V)⌨'],
-      sleepy: ['(v)-ᴗ-(v)z', '(v)-ᴗ-(v) zZ'],
-      celebrate: ['\\(V)✧ᴗ✧(V)/', '(V)•ᴗ•(V)✦'],
-      warning: ['(V)•_•(V)!', '(V)o_o(V)?'],
-      critical: ['(V);_;(V)!', '(V)X_X(V)!']
-    },
+    face: '(V)•ᴗ•(V)',
     quips: ['snip snip, fixed!', 'Claude is humming', 'clean reasoning', 'coral power steady', 'crab walk deploy'],
     palette: {
       K: '#271410',
@@ -1551,24 +1452,4 @@ export function pickCharacterForContext(
     return COMPANION_PROVIDER_FAMILIAR[busyProviders[rotationIndex % busyProviders.length]];
   }
   return COMPANION_IDS[Math.abs(rotationIndex) % COMPANION_IDS.length];
-}
-
-export function getStatusBarFrames(id: CompanionId, mood: CompanionMood): string[] {
-  const meta = COMPANION_ROSTER[id] ?? COMPANION_ROSTER.cat;
-  if (mood === 'frozen') return [meta.ascii.sleepy[0] ?? meta.ascii.active[0]];
-  return meta.ascii[mood] ?? meta.ascii.active;
-}
-
-export function formatStatusBarText(state: Pick<CompanionState, 'activeCharacter' | 'mood' | 'isLateNight'>, frameIndex: number): string {
-  const frames = getStatusBarFrames(state.activeCharacter, state.mood);
-  const frame = frames[Math.abs(frameIndex) % frames.length] ?? '(=^･ω･^=)';
-  const suffix = state.isLateNight && state.mood !== 'critical' && state.mood !== 'warning' ? ' ☕' : '';
-  return `${frame}${suffix}`;
-}
-
-export function getTickIntervalMs(frequency: CompanionFrequency, mood: CompanionMood): number {
-  if (mood === 'typing' || mood === 'celebrate') return 1200;
-  if (frequency === 'lively') return 1800;
-  if (frequency === 'calm') return 3600;
-  return 2600;
 }

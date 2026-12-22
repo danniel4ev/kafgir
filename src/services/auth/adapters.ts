@@ -48,7 +48,7 @@ export interface AuthAdapter {
 const home = () => os.homedir();
 const isMac = () => process.platform === 'darwin';
 
-// ─────────────────────────────── Claude Code ───────────────────────────────
+// --- Claude Code ---
 //
 // Login tokens: macOS Keychain item "Claude Code-credentials"; elsewhere
 // <configDir>/.credentials.json. Identity: `oauthAccount` in .claude.json.
@@ -203,13 +203,13 @@ class ClaudeAdapter implements AuthAdapter {
     return shortHash(`${o.refreshToken ?? ''}|${o.accessToken ?? ''}|${bundle.oauthAccount ?? ''}`);
   }
 
-  /** Path for quota telemetry (cachedUsageUtilization lives here). */
+  /** The usage cache (cachedUsageUtilization) lives here too. */
   get configPath(): string {
     return this.globalConfigFile;
   }
 }
 
-// ─────────────────────────────── Codex ───────────────────────────────
+// --- Codex ---
 //
 // Login: <CODEX_HOME or ~/.codex>/auth.json on every platform.
 
@@ -225,7 +225,7 @@ class CodexAdapter implements AuthAdapter {
     const text = readText(this.authFile);
     const data = parseJson(text);
     if (!data?.tokens || !(data.tokens.refresh_token || data.tokens.access_token)) return null;
-    // Strip fields an older Kafgir build injected.
+    // Strip fields an older version injected.
     for (const k of ['active_profile_id', 'last_swapped', 'api_key', 'openai_api_key']) delete data[k];
     return { 'auth.json': JSON.stringify(data, null, 2) };
   }
@@ -257,7 +257,7 @@ class CodexAdapter implements AuthAdapter {
   }
 }
 
-// ─────────────────────────────── AntiGravity / Gemini ───────────────────────────────
+// --- AntiGravity / Gemini ---
 //
 // AntiGravity's `agy` has two login slots, each a keychain item (service "gemini", go-keyring
 // format) with a file in ~/.gemini that it syncs or falls back to:
@@ -440,4 +440,3 @@ export const adapters: Record<AIProvider, AuthAdapter> = {
   gemini: new GeminiAdapter()
 };
 
-export const PROVIDERS: AIProvider[] = ['openai', 'gemini', 'claude'];

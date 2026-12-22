@@ -1,4 +1,4 @@
-import { AIProvider, LimitMetric, ProviderQuota, QuotaHistoryItem } from '../types';
+import { LimitMetric, ProviderQuota, QuotaHistoryItem } from '../types';
 
 /** Shared by the extension and the webviews, so an alert and the card always say the same thing. */
 
@@ -75,4 +75,5 @@ export function duration(ms: number): string {
   return `${Math.round(min / 1440)} days`;
 }
 
-export const TOOL_NAME: Record<AIProvider, string> = { openai: 'Codex', gemini: 'AntiGravity', claude: 'Claude' };
+/** "The skimmer hit the bottom of the pot!": what you say in Persian when something has run out. */
+export const SCRAPED = 'کفگیر خورد ته دیگ!';

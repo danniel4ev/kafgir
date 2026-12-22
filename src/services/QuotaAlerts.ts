@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
-import { duration, forecast, QuotaWindow, TOOL_NAME } from '../shared/forecast';
-import { AccountProfile, LimitMetric, TelemetryState } from '../types';
+import { duration, forecast, QuotaWindow, SCRAPED } from '../shared/forecast';
+import { TOOL_NAME } from '../shared/providers';
+import { AccountProfile, LimitMetric, AppState } from '../types';
 import { metricOf, remainingOf } from '../shared/planner';
 import { Claims } from './Claims';
 
@@ -37,7 +38,7 @@ export function describeLow({ profile, window, metric }: LowQuota, now = Date.no
 export class QuotaAlerts {
   constructor(private claims: Claims, private switchTo: (profileId: string) => Promise<void>) {}
 
-  public check(state: TelemetryState): void {
+  public check(state: AppState): void {
     const threshold = vscode.workspace.getConfiguration('kafgir').get<number>('lowQuotaAlert', 15);
     if (!(threshold > 0)) return;
     for (const profile of state.profiles) {
@@ -55,8 +56,9 @@ export class QuotaAlerts {
     }
   }
 
-  private async warn(low: LowQuota, state: TelemetryState, threshold: number): Promise<void> {
-    const text = `Kafgir: ${describeLow(low)}`;
+  private async warn(low: LowQuota, state: AppState, threshold: number): Promise<void> {
+    // \u200f keeps the Persian "!" on its own side of the English that follows.
+    const text = low.metric.remainingPercent <= 0 ? `${SCRAPED}\u200f ${describeLow(low)}` : `Kafgir: ${describeLow(low)}`;
     const other = bestAlternative(state.profiles, low.profile, threshold);
     // Something is under way here that another tool could take over.
     const handOff = state.skills?.[low.profile.provider]?.turns?.length ? ['Hand Off Task'] : [];

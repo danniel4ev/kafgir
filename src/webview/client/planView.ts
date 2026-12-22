@@ -1,5 +1,6 @@
-import type { AccountProfile, TelemetryState } from '../../types';
-import { duration, TOOL_NAME } from '../../shared/forecast';
+import type { AccountProfile, AppState } from '../../types';
+import { duration } from '../../shared/forecast';
+import { TOOL_NAME } from '../../shared/providers';
 import { Advice, bestMoment, LASTS_CAP_MS, metricOf, rankAccounts, timeline } from '../../shared/planner';
 import { esc, setHtml } from './dom';
 import { vscode } from './host';
@@ -11,11 +12,11 @@ const VIEWS = [
   { id: 'days', label: 'Next 7 days', ms: 7 * 24 * HOUR }
 ] as const;
 
-let current: () => TelemetryState;
+let current: () => AppState;
 let view: (typeof VIEWS)[number] = VIEWS[0];
 const body = () => document.getElementById('plan-body');
 
-export function initPlan(state: () => TelemetryState): void {
+export function initPlan(state: () => AppState): void {
   current = state;
   body()?.addEventListener('click', (e) => {
     const btn = (e.target as Element).closest<HTMLElement>('[data-view], [data-use]');
@@ -73,7 +74,7 @@ function pick(best: Advice, now: number): string {
   const resets = tight.m.resetTimestamp && tight.m.resetTimestamp > now ? `, resets ${clock(tight.m.resetTimestamp, now)}` : '';
   return `<section class="plan-pick"><div><span>Best for a big task</span><strong>${esc(nameOf(profile))}</strong>
       <small>${lastsText(best)}. ${left}% of its ${tight.name} limit left${resets}.</small></div>
-      ${profile.isActive ? '<em>Signed in now</em>' : `<button type="button" class="btn-venom btn-venom-sm" data-use="${esc(profile.id)}">Switch</button>`}
+      ${profile.isActive ? '<em>Signed in now</em>' : `<button type="button" class="btn btn-primary btn-sm" data-use="${esc(profile.id)}">Switch</button>`}
     </section>`;
 }
 

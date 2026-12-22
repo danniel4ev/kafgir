@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as readline from 'readline';
-import { TOOL_NAME } from '../shared/forecast';
+import { TOOL_NAME } from '../shared/providers';
 import { AIProvider } from '../types';
 import { run } from './auth/fsUtil';
 import { folderName, hasSqlite, listFiles, protoField, querySqlite, readAgyIndex, recentDayDirs, safeMtime, safeParse, safeReaddir } from './SkillTracker';
@@ -36,7 +36,7 @@ interface Notes {
   files: Set<string>;
 }
 
-// ───────────────────────── finding sessions ─────────────────────────
+// --- finding sessions ---
 
 /** Sessions used in the last day, newest first. */
 export async function recentSessions(now = Date.now()): Promise<RecentSession[]> {
@@ -98,7 +98,7 @@ async function peek(file: string, provider: 'claude' | 'openai'): Promise<{ cwd?
   }
 }
 
-// ───────────────────────── reading one ─────────────────────────
+// --- reading one ---
 
 async function readNotes(s: RecentSession): Promise<Notes> {
   const notes: Notes = { prompts: [], files: new Set() };
@@ -175,7 +175,7 @@ async function agyNotes(file: string, notes: Notes): Promise<void> {
   }
 }
 
-// ───────────────────────── writing it up ─────────────────────────
+// --- writing it up ---
 
 const SECRETS: [RegExp, string][] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[private key removed]'],

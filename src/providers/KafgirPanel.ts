@@ -1,20 +1,19 @@
 import * as vscode from 'vscode';
 import { AccountManager } from '../services/AccountManager';
 import { QuotaTracker } from '../services/QuotaTracker';
+import { ExtensionMessage, WebviewMessage } from '../types';
 import { getWebviewContent } from '../webview/getWebviewContent';
-import { WebviewMessage } from '../types';
 import { handleWebviewMessage } from './handleWebviewMessage';
 import { pageAssets } from './pageAssets';
 
+/** The dashboard in an editor tab. There is at most one per window. */
 export class KafgirPanel {
   public static currentPanel: KafgirPanel | undefined;
-  public static readonly viewType = 'kafgir.dashboardPanel';
+  private static readonly viewType = 'kafgir.dashboardPanel';
 
-  private readonly _panel: vscode.WebviewPanel;
-  private readonly _extensionUri: vscode.Uri;
-  private _disposables: vscode.Disposable[] = [];
+  private readonly disposables: vscode.Disposable[] = [];
   /** Messages sent before the page could listen. */
-  private _waiting?: { type: string; payload?: unknown }[] = [];
+  private waiting?: ExtensionMessage[] = [];
 
   public static createOrShow(
     extensionUri: vscode.Uri,
@@ -22,103 +21,56 @@ export class KafgirPanel {
     quotaTracker: QuotaTracker,
     version: string
   ): KafgirPanel {
-    const column = vscode.window.activeTextEditor
-      ? vscode.window.activeTextEditor.viewColumn
-      : undefined;
-
+    const column = vscode.window.activeTextEditor?.viewColumn;
     if (KafgirPanel.currentPanel) {
-      KafgirPanel.currentPanel._panel.reveal(column);
+      KafgirPanel.currentPanel.panel.reveal(column);
       return KafgirPanel.currentPanel;
     }
-
-    const panel = vscode.window.createWebviewPanel(
-      KafgirPanel.viewType,
-      'Kafgir (کفگیر) // Command Center',
-      column || vscode.ViewColumn.One,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [extensionUri]
-      }
-    );
-
+    const panel = vscode.window.createWebviewPanel(KafgirPanel.viewType, 'Kafgir', column ?? vscode.ViewColumn.One, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [extensionUri]
+    });
     KafgirPanel.currentPanel = new KafgirPanel(panel, extensionUri, accountManager, quotaTracker, version);
     return KafgirPanel.currentPanel;
   }
 
   private constructor(
-    panel: vscode.WebviewPanel,
+    private readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    private readonly accountManager: AccountManager,
-    private readonly quotaTracker: QuotaTracker,
-    private readonly version: string
+    accountManager: AccountManager,
+    quotaTracker: QuotaTracker,
+    version: string
   ) {
-    this._panel = panel;
-    this._extensionUri = extensionUri;
-
-    this.update();
-
-    this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
-
-    this.accountManager.onDidUpdate((state) => {
-      this._panel.webview.postMessage({
-        type: 'telemetryUpdate',
-        payload: state
-      });
-    }, null, this._disposables);
-
-    this.accountManager.onDidActivity(
-      (payload) => this.postMessage({ type: 'activityUpdate', payload }),
-      null,
-      this._disposables
-    );
-
-    this._panel.webview.onDidReceiveMessage(
-      async (data: WebviewMessage) => {
-        await this.handleMessage(data);
-      },
-      null,
-      this._disposables
+    const { webview } = panel;
+    webview.html = getWebviewContent(JSON.stringify(accountManager.getAppState()), {
+      assets: pageAssets(webview, extensionUri, 'dashboard'),
+      version
+    });
+    this.disposables.push(
+      panel.onDidDispose(() => this.dispose()),
+      accountManager.onDidUpdate((payload) => void webview.postMessage({ type: 'stateUpdate', payload })),
+      accountManager.onDidActivity((payload) => this.postMessage({ type: 'activityUpdate', payload })),
+      webview.onDidReceiveMessage(async (msg: WebviewMessage) => {
+        if (msg.type === 'ready') this.flush();
+        await handleWebviewMessage(msg, (m) => void webview.postMessage(m), accountManager, quotaTracker);
+      })
     );
   }
 
-  private update(): void {
-    const state = this.accountManager.getTelemetryState();
-    this._panel.webview.html = getWebviewContent(JSON.stringify(state), {
-      assets: pageAssets(this._panel.webview, this._extensionUri, 'dashboard'),
-      version: this.version
-    });
+  public postMessage(message: ExtensionMessage): void {
+    if (this.waiting) this.waiting.push(message);
+    else void this.panel.webview.postMessage(message);
   }
 
-  public postMessage(message: { type: string; payload?: unknown }): void {
-    if (this._waiting) this._waiting.push(message);
-    else void this._panel.webview.postMessage(message);
+  private flush(): void {
+    const waiting = this.waiting ?? [];
+    this.waiting = undefined;
+    waiting.forEach((m) => this.postMessage(m));
   }
 
-  private sendTelemetry(): void {
-    this._panel.webview.postMessage({
-      type: 'telemetryUpdate',
-      payload: this.accountManager.getTelemetryState()
-    });
-  }
-
-  private async handleMessage(msg: WebviewMessage): Promise<void> {
-    if (msg.type === 'ready') {
-      const waiting = this._waiting ?? [];
-      this._waiting = undefined;
-      waiting.forEach((m) => this.postMessage(m));
-    }
-    await handleWebviewMessage(msg, (m) => this._panel.webview.postMessage(m), this.accountManager, this.quotaTracker);
-  }
-
-  public dispose(): void {
+  private dispose(): void {
     KafgirPanel.currentPanel = undefined;
-    this._panel.dispose();
-    while (this._disposables.length) {
-      const x = this._disposables.pop();
-      if (x) {
-        x.dispose();
-      }
-    }
+    this.disposables.forEach((d) => d.dispose());
   }
 }
