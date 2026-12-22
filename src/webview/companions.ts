@@ -597,18 +597,18 @@ export const COMPANION_ROSTER: Record<CompanionId, CompanionMeta> = {
     name: 'Jumper Bot',
     group: 'retro',
     tagline: 'Retro platformer bot hopping over blockers.',
-    accent: '#ef4444',
+    accent: '#2dd4bf',
     pitchOffset: 1.1,
     face: '[▀■_■]',
-    quips: ['boing! 1-UP', 'jumped that bug', 'star power ready', 'level cleared!', 'speedrun PR'],
+    quips: ['boing! next line', 'jumped that bug', 'springs loaded', 'level cleared!', 'speedrun PR'],
     palette: {
       K: '#111827',
-      R: '#ef4444',
-      B: '#2563eb',
-      Y: '#facc15',
-      S: '#fde68a',
+      R: '#14b8a6',
+      B: '#5b5470',
+      Y: '#f2a93b',
+      S: '#dbe4ee',
       E: '#0f172a',
-      M: '#78350f'
+      M: '#0f5f5a'
     },
     frames: {
       idle0: [
