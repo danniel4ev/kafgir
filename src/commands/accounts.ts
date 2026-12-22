@@ -4,7 +4,7 @@ import { QuotaTracker } from '../services/QuotaTracker';
 import { duration } from '../shared/forecast';
 import { LASTS_CAP_MS, metricOf, rankAccounts } from '../shared/planner';
 import { PROVIDER_LABEL, PROVIDERS, TOOL_NAME } from '../shared/providers';
-import { AccountProfile } from '../types';
+import { AccountProfile, Preset } from '../types';
 
 type Item = vscode.QuickPickItem & { run?: () => unknown };
 
@@ -46,7 +46,9 @@ export class AccountCommands {
         const own = profiles.filter((p) => p.provider === provider);
         return own.length ? [separator(PROVIDER_LABEL[provider]), ...own.map((p) => this.accountItem(p))] : [];
       }),
-      ...this.presetItems(),
+      separator('All tools at once'),
+      ...this.accounts.getPresets().map((p) => this.presetItem(p)),
+      command('$(edit) Add or edit presets', 'kafgir.quickSwitchPreset'),
       separator('More'),
       command('$(kafgir-skimmer) Open dashboard', 'kafgir.openDashboard'),
       command('$(add) Add an account', 'kafgir.addAccount'),
@@ -60,14 +62,87 @@ export class AccountCommands {
     await picked?.run?.();
   }
 
+  /** Switch every tool at once, or add, change and delete the presets for that. */
   public async pickPreset(): Promise<void> {
-    const items = this.presetItems().filter((i) => i.run);
-    if (!items.length) {
+    if (!this.accounts.getProfiles().length) {
       vscode.window.showInformationMessage('Kafgir: No accounts saved yet.');
       return;
     }
-    const picked = await vscode.window.showQuickPick(items, { placeHolder: 'Switch every tool at once' });
-    await picked?.run?.();
+    const edit = { iconPath: new vscode.ThemeIcon('edit'), tooltip: 'Edit' };
+    const remove = { iconPath: new vscode.ThemeIcon('trash'), tooltip: 'Delete' };
+    const list = vscode.window.createQuickPick<Item & { preset?: Preset }>();
+    list.title = 'Presets';
+    list.placeholder = 'Switch every tool at once';
+    list.matchOnDescription = true;
+    list.items = [
+      ...this.accounts.getPresets().map((preset) => ({ ...this.presetItem(preset), preset, buttons: [edit, remove] })),
+      { label: '$(add) New preset', run: () => this.editPreset() }
+    ];
+    const run = await new Promise<(() => unknown) | undefined>((resolve) => {
+      const close = (next?: () => unknown) => {
+        resolve(next);
+        list.hide();
+      };
+      list.onDidAccept(() => close(list.selectedItems[0]?.run));
+      list.onDidTriggerItemButton(({ button, item }) =>
+        close(() => (button === edit ? this.editPreset(item.preset) : this.deletePreset(item.preset!)))
+      );
+      list.onDidHide(() => {
+        resolve(undefined);
+        list.dispose();
+      });
+      list.show();
+    });
+    await run?.();
+  }
+
+  /** Asks for an account per tool, then a name. Escape at any point changes nothing. */
+  private async editPreset(preset?: Preset): Promise<void> {
+    const profiles = this.accounts.getProfiles();
+    const tools = PROVIDERS.filter((provider) => profiles.some((p) => p.provider === provider));
+    const title = preset ? `Edit “${preset.name}”` : 'New preset';
+    const profileIds: Preset['profileIds'] = {};
+    for (const [i, provider] of tools.entries()) {
+      const own = profiles.filter((p) => p.provider === provider);
+      const current = preset ? preset.profileIds[provider] : own.find((p) => p.isActive)?.id;
+      const items = [
+        ...own.map((p) => ({ label: p.name, description: p.email, id: p.id as string | undefined })),
+        { label: 'Leave as it is', description: `Don’t switch ${TOOL_NAME[provider]}`, id: undefined }
+      ];
+      // The current choice goes first, so Enter keeps it.
+      items.sort((a, b) => Number(b.id === (current || undefined)) - Number(a.id === (current || undefined)));
+      items[0] = { ...items[0], label: `$(check) ${items[0].label}` };
+      const picked = await vscode.window.showQuickPick(items, {
+        title: `${title} (${i + 1} of ${tools.length + 1})`,
+        placeHolder: `${PROVIDER_LABEL[provider]} account`
+      });
+      if (!picked) return;
+      if (picked.id) profileIds[provider] = picked.id;
+    }
+    if (!Object.keys(profileIds).length) {
+      vscode.window.showWarningMessage('Kafgir: A preset needs at least one account. Nothing was saved.');
+      return;
+    }
+    const name = await vscode.window.showInputBox({
+      title: `${title} (${tools.length + 1} of ${tools.length + 1})`,
+      prompt: 'Name of the preset',
+      placeHolder: 'For example Work',
+      value: preset?.name,
+      validateInput: (v) => (v.trim() ? undefined : 'Give it a name')
+    });
+    if (!name) return;
+    const saved = await this.accounts.savePreset({ id: preset?.id, name, profileIds });
+    if (saved) vscode.window.showInformationMessage(`Kafgir: Saved preset “${saved.name}”.`);
+    else vscode.window.showWarningMessage('Kafgir: Those accounts are no longer saved, so neither is the preset.');
+  }
+
+  private async deletePreset(preset: Preset): Promise<void> {
+    const choice = await vscode.window.showWarningMessage(
+      `Delete the preset “${preset.name}”?`,
+      { modal: true, detail: 'Its accounts stay saved.' },
+      'Delete'
+    );
+    if (choice) await this.accounts.deletePreset(preset.id);
   }
 
   public async add(): Promise<void> {
@@ -129,17 +204,14 @@ export class AccountCommands {
     };
   }
 
-  private presetItems(): Item[] {
-    const presets = this.accounts.getPresets();
-    if (!presets.length) return [];
-    return [
-      separator('All tools at once'),
-      ...presets.map((preset) => ({
-        label: preset.name,
-        description: preset.description,
-        run: async () => this.report(await this.accounts.switchPreset(preset.id))
-      }))
-    ];
+  private presetItem(preset: Preset): Item {
+    const chosen = PROVIDERS.flatMap((provider) => this.accounts.getProfile(preset.profileIds[provider] ?? '') ?? []);
+    const current = chosen.length > 0 && chosen.every((p) => p.isActive);
+    return {
+      label: `${current ? '$(check) ' : ''}${preset.name}`,
+      description: chosen.map((p) => `${TOOL_NAME[p.provider]}: ${p.name}`).join(', '),
+      run: async () => this.report(await this.accounts.switchPreset(preset.id))
+    };
   }
 
   private report(res: OpResult): void {

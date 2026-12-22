@@ -3,7 +3,7 @@ const esbuild = require('esbuild');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const everywhere = ['companions', 'activity', 'security', 'features', 'planner', 'growth', 'handoff', 'statusLine'];
+const everywhere = ['companions', 'activity', 'security', 'features', 'planner', 'growth', 'handoff', 'statusLine', 'presets'];
 // These fake the macOS keychain tool, so they only run there.
 const macOnly = ['antigravity', 'claude-codex', 'inactive'];
 if (process.platform !== 'darwin') console.log(`Skipping on ${process.platform}: ${macOnly.join(', ')}`);

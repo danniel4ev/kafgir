@@ -132,6 +132,7 @@ export function getWebviewContent(stateJson: string, page: DashboardPage): strin
             </svg>
             Find Accounts
           </button>
+          <button type="button" class="btn btn-sm" id="btn-presets" title="Switch every tool at once">Presets</button>
           <button class="btn btn-sm" id="btn-toggle-create-profile">
           <span id="btn-toggle-create-icon">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">

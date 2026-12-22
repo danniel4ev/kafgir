@@ -590,6 +590,11 @@ document.getElementById('btn-scan-system')?.addEventListener('click', () => {
   showToast('Looking for signed-in accounts…');
 });
 
+document.getElementById('btn-presets')?.addEventListener('click', () => {
+  synth.playClick();
+  vscode.postMessage({ type: 'presets' });
+});
+
 document.getElementById('btn-sound-toggle')?.addEventListener('click', function() {
   synth.enabled = !synth.enabled;
   this.classList.toggle('active', synth.enabled);
@@ -782,7 +787,7 @@ function answerPreview(msg: WebviewMessage) {
     synth.playClick();
     showToast('Account removed.');
     renderApp();
-  } else if (['scanAccounts', 'loadUsage', 'handoff', 'saveRecap'].includes(msg.type)) {
+  } else if (['scanAccounts', 'loadUsage', 'handoff', 'saveRecap', 'presets'].includes(msg.type)) {
     showToast('This works inside VS Code, not in the preview.');
   }
 }

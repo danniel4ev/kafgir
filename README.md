@@ -14,6 +14,7 @@ A *kafgir* is the skimmer you serve Persian rice with. When something has run ou
 
 - **Limits at a glance.** The 5-hour and weekly limits of each tool, in the sidebar, a dashboard tab and the status bar. With enough recent use to go by, it also says when you'll run out at this pace.
 - **Account switching.** Sign in to each account once; after that, switch from the dashboard or with `Kafgir: Switch Account`.
+- **Presets.** A set of accounts, one per tool, to switch to together. Add and edit them with `Kafgir: Switch or Edit Presets`.
 - **Alerts.** A warning when an account runs low, with a button to switch to one that has more. A notification when an agent finishes a long turn or (Claude Code only) needs you.
 - **Plan.** Which account will last longest for a big task, and when each one has room again.
 - **Handoff.** Writes up a session (what you asked, where it stopped, which files changed) so another tool can carry on. No AI model is involved. Things that look like passwords or keys are removed, but read it before you share it.

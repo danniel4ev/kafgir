@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -8,7 +9,7 @@ import {
   ActivityState,
   AIProvider,
   CompanionState,
-  GlobalPreset,
+  Preset,
   PendingLoginInfo,
   ProviderQuota,
   AppState
@@ -67,8 +68,7 @@ export function defaultQuota(provider: AIProvider, plan?: string): ProviderQuota
 
 export class AccountManager implements vscode.Disposable {
   private profiles: AccountProfile[] = [];
-  private presets: GlobalPreset[] = [];
-  private activePresetId?: string;
+  private presets: Preset[] = [];
 
   private readonly rootDir: string;
   private readonly statePath: string;
@@ -100,7 +100,6 @@ export class AccountManager implements vscode.Disposable {
     await this.exclusive(async () => {
       await this.migrateLegacyState();
       for (const p of PROVIDERS) await this.syncLiveUnlocked(p);
-      this.rebuildDefaultPresets();
       this.saveState();
     });
     this.initialized = true;
@@ -134,7 +133,6 @@ export class AccountManager implements vscode.Disposable {
     if (!data) return;
     this.profiles = Array.isArray(data.profiles) ? data.profiles : [];
     this.presets = Array.isArray(data.presets) ? data.presets : [];
-    this.activePresetId = data.activePresetId;
 
     // An outdated Kafgir (e.g. in another editor) rewrites this file in the old format,
     // with made-up quota numbers and tokens. Undo that here and warn once.
@@ -170,7 +168,6 @@ export class AccountManager implements vscode.Disposable {
       version: STATE_VERSION,
       profiles: this.profiles,
       presets: this.presets,
-      activePresetId: this.activePresetId,
       savedAt: new Date().toISOString()
     };
     // Synchronous temp-file + rename: profiles.json holds no secrets, but must never be half-written.
@@ -273,7 +270,6 @@ export class AccountManager implements vscode.Disposable {
           this.warnExternalChange(p, before, prof);
         }
       }
-      this.rebuildDefaultPresets();
       this.saveState();
       return { count: imported.length, imported };
     });
@@ -392,11 +388,6 @@ export class AccountManager implements vscode.Disposable {
         failed.push(`${PROVIDER_LABEL[provider]} (${res.message})`);
       }
     }
-    await this.exclusive(async () => {
-      this.readStateFromDisk();
-      this.activePresetId = preset.id;
-      this.saveState();
-    });
     if (changed) await this.applyToExtensions();
 
     const msg = `Preset "${preset.name}": ${done.length ? `switched ${done.join(', ')}` : 'nothing switched'}` +
@@ -645,7 +636,6 @@ export class AccountManager implements vscode.Disposable {
         if (!profile) return 'waiting' as const;
         if (!existed && pending.nickname) profile.name = pending.nickname;
         profile.activeSince = Date.now();
-        this.rebuildDefaultPresets();
         this.saveState();
         this.onDidSwitchEmitter.fire(provider);
         return { profile, isNew: !existed, pending };
@@ -742,12 +732,8 @@ export class AccountManager implements vscode.Disposable {
     return this.vault.load(profile.provider, profile.id);
   }
 
-  public getPresets(): GlobalPreset[] {
+  public getPresets(): Preset[] {
     return [...this.presets];
-  }
-
-  public getActivePreset(): GlobalPreset | undefined {
-    return this.presets.find((pr) => pr.id === this.activePresetId);
   }
 
   /** Only the name and quota can be edited; identity and login state come from the real login. */
@@ -778,28 +764,39 @@ export class AccountManager implements vscode.Disposable {
       await this.vault.remove(target.provider, target.id);
       this.profiles = this.profiles.filter((p) => p.id !== id);
       for (const preset of this.presets) {
-        if (preset.profileIds[target.provider] === id) preset.profileIds[target.provider] = '';
+        if (preset.profileIds[target.provider] === id) delete preset.profileIds[target.provider];
       }
+      this.presets = this.presets.filter((preset) => Object.values(preset.profileIds).some(Boolean));
       this.saveState();
       return { success: true, message: `Removed ${target.email} and its saved login.` };
     });
   }
 
-  private rebuildDefaultPresets(): void {
-    if (this.presets.length > 0) return;
-    const pick = (prov: AIProvider) =>
-      (this.profiles.find((p) => p.provider === prov && p.isActive) ?? this.profiles.find((p) => p.provider === prov))?.id ?? '';
-    const ids = { openai: pick('openai'), gemini: pick('gemini'), claude: pick('claude') };
-    if (!ids.openai && !ids.gemini && !ids.claude) return;
-    this.presets = [
-      {
-        id: 'preset-primary',
-        name: 'My accounts',
-        description: 'The accounts that were signed in when Kafgir first started',
-        profileIds: ids
+  /** Adds a preset, or changes the one with this id. Undefined when it would hold no account. */
+  public savePreset(preset: Omit<Preset, 'id'> & { id?: string }): Promise<Preset | undefined> {
+    return this.exclusive(async () => {
+      this.readStateFromDisk();
+      const profileIds: Preset['profileIds'] = {};
+      for (const provider of PROVIDERS) {
+        const id = preset.profileIds[provider];
+        if (this.profiles.some((p) => p.id === id && p.provider === provider)) profileIds[provider] = id;
       }
-    ];
-    this.activePresetId = 'preset-primary';
+      if (!Object.keys(profileIds).length) return undefined;
+      const saved: Preset = { id: preset.id ?? `preset-${randomUUID()}`, name: preset.name.trim() || 'Preset', profileIds };
+      const at = this.presets.findIndex((p) => p.id === saved.id);
+      if (at < 0) this.presets.push(saved);
+      else this.presets[at] = saved;
+      this.saveState();
+      return saved;
+    });
+  }
+
+  public deletePreset(id: string): Promise<void> {
+    return this.exclusive(async () => {
+      this.readStateFromDisk();
+      this.presets = this.presets.filter((p) => p.id !== id);
+      this.saveState();
+    });
   }
 
   // --- extensions ---
@@ -934,11 +931,10 @@ export class AccountManager implements vscode.Disposable {
 
     this.profiles = kept;
     this.presets = Array.isArray(raw.presets) ? raw.presets : [];
-    this.activePresetId = raw.activePresetId;
     for (const preset of this.presets) {
       for (const prov of PROVIDERS) {
         if (preset.profileIds?.[prov] && !kept.some((k) => k.id === preset.profileIds[prov])) {
-          preset.profileIds[prov] = '';
+          delete preset.profileIds[prov];
         }
       }
     }

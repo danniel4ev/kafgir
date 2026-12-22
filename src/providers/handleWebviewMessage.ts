@@ -108,6 +108,10 @@ export async function handleWebviewMessage(
       await vscode.commands.executeCommand('kafgir.handoff', isProvider(msg.payload?.provider) ? msg.payload.provider : undefined);
       break;
 
+    case 'presets':
+      await vscode.commands.executeCommand('kafgir.quickSwitchPreset');
+      break;
+
     case 'saveRecap':
       await saveRecap(msg.payload?.png);
       break;

@@ -115,11 +115,12 @@ export interface AccountProfile {
   activeSince?: number;
 }
 
-export interface GlobalPreset {
+/** One account per tool, switched to together. */
+export interface Preset {
   id: string;
   name: string;
-  description: string;
-  profileIds: Record<AIProvider, string>;
+  /** A tool without an account here is left as it is. */
+  profileIds: Partial<Record<AIProvider, string>>;
 }
 
 export interface LiveSkill {
@@ -235,6 +236,7 @@ export interface WebviewMessage {
     | 'companionInteract'
     | 'openProject'
     | 'handoff'
+    | 'presets'
     | 'saveRecap'
     | 'pickOutfit';
   payload?: any;

@@ -115,7 +115,7 @@
       },
       {
         "command": "kafgir.quickSwitchPreset",
-        "title": "Switch All Tools at Once",
+        "title": "Switch or Edit Presets",
         "category": "Kafgir",
         "icon": "$(zap)"
       },
