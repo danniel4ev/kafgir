@@ -1,0 +1,35 @@
+/** Just enough of the VS Code API for the services to run under `node --test`. */
+export class EventEmitter<T> {
+  private listeners: ((e: T) => void)[] = [];
+  event = (fn: (e: T) => void) => {
+    this.listeners.push(fn);
+    return { dispose: () => undefined };
+  };
+  fire(e: T): void {
+    for (const l of this.listeners) l(e);
+  }
+  dispose(): void {
+    this.listeners = [];
+  }
+}
+const nothing = async () => undefined;
+export const window = {
+  showInformationMessage: nothing,
+  showWarningMessage: nothing,
+  showErrorMessage: nothing,
+  createStatusBarItem: () => ({ show: () => undefined, dispose: () => undefined })
+};
+export const workspace = {
+  getConfiguration: () => ({ get: (_k: string, fallback: unknown) => fallback }),
+  onDidChangeConfiguration: () => ({ dispose: () => undefined })
+};
+export const commands = { getCommands: async () => [], executeCommand: nothing };
+export const StatusBarAlignment = { Left: 1, Right: 2 };
+export class ThemeColor {
+  constructor(readonly id: string) {}
+}
+export class MarkdownString {
+  constructor(readonly value: string) {}
+}
+export const ProgressLocation = { Notification: 15 };
+export const ExtensionMode = { Production: 1, Development: 2, Test: 3 };

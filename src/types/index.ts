@@ -47,6 +47,8 @@ export interface ProviderQuota {
   stale?: boolean;
   /** When these numbers came from the provider's usage API; unset for cache/log-derived readings. */
   liveAt?: number;
+  /** When Kafgir last asked for this account's usage while it was not the active one. */
+  checkedAt?: number;
 }
 
 export interface AccountProfile {

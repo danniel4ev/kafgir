@@ -10,3 +10,5 @@ DESIGN.md
 .gitignore
 *.vsix
 **/*.map
+test/**
+.impeccable/**

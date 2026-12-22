@@ -259,17 +259,41 @@ class CodexAdapter implements AuthAdapter {
 
 // ─────────────────────────────── AntiGravity / Gemini ───────────────────────────────
 //
-// AntiGravity's `agy` keeps its login in TWO places and syncs them:
-//   - OS keychain item service "gemini", account "antigravity" (go-keyring format)
-//   - ~/.gemini/jetski-standalone-oauth-token (read by the VS Code extension)
-// Both must be swapped together or `agy` restores the other one.
+// AntiGravity's `agy` has two login slots, each a keychain item (service "gemini", go-keyring
+// format) with a file in ~/.gemini that it syncs or falls back to:
+//   legacy  - account "antigravity",         file jetski-standalone-oauth-token
+//   unified - account "antigravity-unified", file jetski-standalone-oauth-token-unified
+// The flag file ~/.gemini/antigravity-unified-session alone picks the slot: when it exists `agy`
+// uses only the unified one, otherwise only the legacy one. New sign-ins (agy 1.6+) go to the
+// unified slot. We only ever read or change the slot in use; the other one is ignored by `agy`.
 // ~/.gemini/oauth_creds.json is Gemini CLI's login; swapped along when present.
 
-const AGY_KEYRING = { service: 'gemini', account: 'antigravity' };
-const KEYRING_PART = 'keyring-gemini-antigravity';
-const JETSKI_PART = 'jetski-standalone-oauth-token';
+interface AgySlot {
+  /** Keychain account under AGY_SERVICE. */
+  account: string;
+  /** Bundle part holding the keychain value. */
+  keyring: string;
+  /** Bundle part and file name in ~/.gemini. */
+  file: string;
+}
+
+const AGY_SERVICE = 'gemini';
+const LEGACY_SLOT: AgySlot = {
+  account: 'antigravity',
+  keyring: 'keyring-gemini-antigravity',
+  file: 'jetski-standalone-oauth-token'
+};
+const UNIFIED_SLOT: AgySlot = {
+  account: 'antigravity-unified',
+  keyring: 'keyring-gemini-antigravity-unified',
+  file: 'jetski-standalone-oauth-token-unified'
+};
+const KEYRING_PARTS = [UNIFIED_SLOT.keyring, LEGACY_SLOT.keyring];
+/** Flag file; its presence in a bundle (even when empty) marks a unified login. */
+const UNIFIED_FLAG_PART = 'antigravity-unified-session';
 const GEMINI_CLI_PART = 'oauth_creds.json';
-const GEMINI_FILE_PARTS = [JETSKI_PART, GEMINI_CLI_PART];
+/** Every part that can hold a token, most trusted first. */
+const GEMINI_TOKEN_PARTS = [...KEYRING_PARTS, UNIFIED_SLOT.file, LEGACY_SLOT.file, GEMINI_CLI_PART];
 const GEMINI_ACCOUNTS_PART = 'google_accounts.json';
 
 /** go-keyring on macOS stores "go-keyring-base64:<b64>" (or "go-keyring-encoded:<hex>"). */
@@ -282,7 +306,7 @@ function decodeGoKeyring(raw: string | undefined): string | undefined {
 
 /** Token object for any part, whichever shape it uses. */
 function geminiToken(part: string, text: string | undefined): any | null {
-  const d = parseJson(part === KEYRING_PART ? decodeGoKeyring(text) : text);
+  const d = parseJson(KEYRING_PARTS.includes(part) ? decodeGoKeyring(text) : text);
   if (!d) return null;
   const t = part === GEMINI_CLI_PART ? d : d.token ?? d;
   return t && (t.refresh_token || t.access_token) ? d : null;
@@ -296,6 +320,15 @@ function geminiEmail(part: string, text: string | undefined): AccountIdentity | 
   return claims?.email ? { email: claims.email, name: claims.name || undefined } : null;
 }
 
+/** A saved login as the files `agy` reads when it has no keychain: name in ~/.gemini → content. */
+export function agyHomeFiles(bundle: AuthBundle): Record<string, string> | null {
+  const unified = UNIFIED_FLAG_PART in bundle;
+  const slot = unified ? UNIFIED_SLOT : LEGACY_SLOT;
+  const token = decodeGoKeyring(bundle[slot.keyring]) ?? bundle[slot.file];
+  if (!token) return null;
+  return { [slot.file]: token, ...(unified ? { [UNIFIED_FLAG_PART]: bundle[UNIFIED_FLAG_PART] } : {}) };
+}
+
 class GeminiAdapter implements AuthAdapter {
   readonly provider = 'gemini' as const;
   readonly label = 'AntiGravity';
@@ -304,12 +337,22 @@ class GeminiAdapter implements AuthAdapter {
     return path.join(home(), '.gemini');
   }
 
-  async readLive(): Promise<AuthBundle | null> {
-    const bundle: AuthBundle = {};
-    const kr = await keyringGet(AGY_KEYRING.service, AGY_KEYRING.account);
-    if (kr && geminiToken(KEYRING_PART, kr)) bundle[KEYRING_PART] = kr;
+  private get flagFile(): string {
+    return path.join(this.dir, UNIFIED_FLAG_PART);
+  }
 
-    for (const part of GEMINI_FILE_PARTS) {
+  /** The slot `agy` is using right now. */
+  private liveSlot(): AgySlot {
+    return fs.existsSync(this.flagFile) ? UNIFIED_SLOT : LEGACY_SLOT;
+  }
+
+  async readLive(): Promise<AuthBundle | null> {
+    const slot = this.liveSlot();
+    const bundle: AuthBundle = {};
+    const kr = await keyringGet(AGY_SERVICE, slot.account);
+    if (kr && geminiToken(slot.keyring, kr)) bundle[slot.keyring] = kr;
+
+    for (const part of [slot.file, GEMINI_CLI_PART]) {
       let text = readText(path.join(this.dir, part));
       if (!text || !geminiToken(part, text)) continue;
       if (part === GEMINI_CLI_PART) {
@@ -319,7 +362,8 @@ class GeminiAdapter implements AuthAdapter {
       }
       bundle[part] = text;
     }
-    if (!bundle[KEYRING_PART] && !bundle[JETSKI_PART] && !bundle[GEMINI_CLI_PART]) return null;
+    if (!GEMINI_TOKEN_PARTS.some((p) => bundle[p])) return null;
+    if (slot === UNIFIED_SLOT) bundle[UNIFIED_FLAG_PART] = readText(this.flagFile) ?? '';
 
     const accounts = readText(path.join(this.dir, GEMINI_ACCOUNTS_PART));
     if (accounts) bundle[GEMINI_ACCOUNTS_PART] = accounts;
@@ -327,21 +371,25 @@ class GeminiAdapter implements AuthAdapter {
   }
 
   async writeLive(bundle: AuthBundle): Promise<void> {
-    if (!bundle[KEYRING_PART] && !bundle[JETSKI_PART] && !bundle[GEMINI_CLI_PART]) {
-      throw new Error('Saved AntiGravity login is empty.');
-    }
+    if (!GEMINI_TOKEN_PARTS.some((p) => bundle[p])) throw new Error('Saved AntiGravity login is empty.');
+    const slot = UNIFIED_FLAG_PART in bundle ? UNIFIED_SLOT : LEGACY_SLOT;
+
     // Keychain first: it's what `agy` trusts.
-    if (bundle[KEYRING_PART]) {
-      const ok = await keyringSet(AGY_KEYRING.service, AGY_KEYRING.account, bundle[KEYRING_PART]);
+    if (bundle[slot.keyring]) {
+      const ok = await keyringSet(AGY_SERVICE, slot.account, bundle[slot.keyring]);
       if (!ok) throw new Error("couldn't write the AntiGravity login to the system keychain");
     } else {
-      await keyringDelete(AGY_KEYRING.service, AGY_KEYRING.account);
+      await keyringDelete(AGY_SERVICE, slot.account);
     }
-    for (const part of GEMINI_FILE_PARTS) {
+    for (const part of [slot.file, GEMINI_CLI_PART]) {
       const target = path.join(this.dir, part);
       if (bundle[part]) await writeFileAtomic(target, bundle[part]);
       else await removeFile(target); // don't leave the previous account's token behind
     }
+    // Only now point `agy` at the slot, so it never sees the flag without its login.
+    if (slot === UNIFIED_SLOT) await writeFileAtomic(this.flagFile, bundle[UNIFIED_FLAG_PART]);
+    else await removeFile(this.flagFile);
+
     const email = this.identify(bundle)?.email;
     if (email) {
       await updateJsonFile(path.join(this.dir, GEMINI_ACCOUNTS_PART), (acc) => {
@@ -353,14 +401,16 @@ class GeminiAdapter implements AuthAdapter {
     }
   }
 
+  /** Same as AntiGravity's own sign-out: empties the slot in use and leaves the flag alone. */
   async clearLive(): Promise<void> {
-    await keyringDelete(AGY_KEYRING.service, AGY_KEYRING.account);
-    for (const part of GEMINI_FILE_PARTS) await removeFile(path.join(this.dir, part));
+    const slot = this.liveSlot();
+    await keyringDelete(AGY_SERVICE, slot.account);
+    for (const part of [slot.file, GEMINI_CLI_PART]) await removeFile(path.join(this.dir, part));
   }
 
   identify(bundle: AuthBundle): AccountIdentity | null {
     // AntiGravity's own login wins over Gemini CLI's file.
-    for (const part of [KEYRING_PART, JETSKI_PART, GEMINI_CLI_PART]) {
+    for (const part of GEMINI_TOKEN_PARTS) {
       const who = geminiEmail(part, bundle[part]);
       if (who) return who;
     }
@@ -368,10 +418,11 @@ class GeminiAdapter implements AuthAdapter {
   }
 
   fingerprint(bundle: AuthBundle): string {
-    const parts = [KEYRING_PART, ...GEMINI_FILE_PARTS].map((p) => {
+    const parts = GEMINI_TOKEN_PARTS.filter((p) => bundle[p]).map((p) => {
       const d = geminiToken(p, bundle[p]);
       const t = p === GEMINI_CLI_PART ? d : d?.token ?? d;
-      return `${t?.refresh_token ?? ''}|${t?.access_token ?? ''}`;
+      // auth_method is filled in once a unified sign-in picks its plan: that must be re-saved too.
+      return `${p}|${t?.refresh_token ?? ''}|${t?.access_token ?? ''}|${d?.auth_method ?? ''}`;
     });
     return shortHash(parts.join('#'));
   }

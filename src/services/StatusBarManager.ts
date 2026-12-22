@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { AccountManager } from './AccountManager';
-import { TelemetryState } from '../types';
+import { AccountProfile, LimitMetric, TelemetryState } from '../types';
 
 export class StatusBarManager {
   private statusBarItem: vscode.StatusBarItem;
@@ -26,18 +26,23 @@ export class StatusBarManager {
     const agy = state.profiles.find((p) => p.provider === 'gemini' && p.isActive);
     const claude = state.profiles.find((p) => p.provider === 'claude' && p.isActive);
 
-    // Lowest remaining window, only when the tool reported real numbers.
-    const getPct = (p: any): number | null => {
-      if (!p?.quota || p.quota.source !== 'live') return null;
-      const vals = [p.quota.sessionLimit, p.quota.weeklyLimit]
-        .filter((m: any) => m && m.available !== false)
-        .map((m: any) => m.remainingPercent);
-      return vals.length ? Math.min(...vals) : null;
+    // The bar always shows the 5-hour window; both windows are in the tooltip.
+    // "—" means the plan has no 5-hour limit. Tools without real numbers are left out.
+    const fiveHour = (p?: AccountProfile): string | null => {
+      if (p?.quota?.source !== 'live') return null;
+      const m = p.quota.sessionLimit;
+      return m && m.available !== false ? `${m.remainingPercent}%` : '—';
     };
+    const window = (name: string, m?: LimitMetric): string =>
+      m && m.available !== false ? `${name} \`${m.remainingPercent}%\` (${m.resetLabel})` : `${name} —`;
+    const both = (p?: AccountProfile): string =>
+      p?.quota?.source === 'live'
+        ? `${window('5h', p.quota.sessionLimit)} · ${window('Weekly', p.quota.weeklyLimit)}`
+        : 'no usage data';
 
-    const codexPct = getPct(codex);
-    const agyPct = getPct(agy);
-    const claudePct = getPct(claude);
+    const codexPct = fiveHour(codex);
+    const agyPct = fiveHour(agy);
+    const claudePct = fiveHour(claude);
 
     let hasCritical = false;
     let hasWarning = false;
@@ -49,9 +54,9 @@ export class StatusBarManager {
 
     const fireIcon = hasCritical ? '$(flame)' : '$(zap)';
     const parts: string[] = [];
-    if (codexPct !== null) parts.push(`C:${codexPct}%`);
-    if (agyPct !== null) parts.push(`A:${agyPct}%`);
-    if (claudePct !== null) parts.push(`Cl:${claudePct}%`);
+    if (codexPct !== null) parts.push(`C:${codexPct}`);
+    if (agyPct !== null) parts.push(`A:${agyPct}`);
+    if (claudePct !== null) parts.push(`Cl:${claudePct}`);
 
     this.statusBarItem.text = `${fireIcon} Kafgir ${parts.length > 0 ? parts.join(' | ') : 'Connected'}`;
 
@@ -70,9 +75,9 @@ export class StatusBarManager {
     this.statusBarItem.tooltip = new vscode.MarkdownString(
       `### 🔥 Kafgir (کفگیر) AI Command Center\n\n` +
       `**Active Accounts & Quota Remaining:**\n` +
-      `- **GPT Codex**: ${codexPct !== null ? `\`${codexPct}%\`` : 'no usage data'} — *${codexName}*\n` +
-      `- **AntiGravity**: ${agyPct !== null ? `\`${agyPct}%\`` : 'no usage data'} — *${agyName}*\n` +
-      `- **Claude Code**: ${claudePct !== null ? `\`${claudePct}%\`` : 'no usage data'} — *${claudeName}*\n\n` +
+      `- **GPT Codex**: ${both(codex)} — *${codexName}*\n` +
+      `- **AntiGravity**: ${both(agy)} — *${agyName}*\n` +
+      `- **Claude Code**: ${both(claude)} — *${claudeName}*\n\n` +
       `*Click to switch accounts in 1-click or open full command center.*`
     );
   }

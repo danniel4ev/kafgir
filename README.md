@@ -18,7 +18,7 @@
 - **Real logins, not API keys**: Kafgir saves the login each tool creates when you sign in, and puts it back when you switch:
   - **Claude Code**: macOS Keychain item `Claude Code-credentials` (Windows/Linux: `~/.claude/.credentials.json`), plus the account info in `~/.claude.json`. Machine-wide MCP server tokens are left alone.
   - **Codex**: `~/.codex/auth.json` (respects `CODEX_HOME`).
-  - **AntiGravity / Gemini**: `~/.gemini/jetski-standalone-oauth-token`, `~/.gemini/oauth_creds.json` and `~/.gemini/google_accounts.json`.
+  - **AntiGravity / Gemini**: the system keychain item `gemini` (account `antigravity-unified`, or `antigravity` for logins made before agy 1.6), the `~/.gemini/antigravity-unified-session` flag that picks between them, their `~/.gemini/jetski-standalone-oauth-token*` files, `~/.gemini/oauth_creds.json` and `~/.gemini/google_accounts.json`.
 - **Switching**: Saves the current login (with its latest refreshed tokens), copies the target account's saved login in, checks it belongs to the right email, then restarts extensions.
 - **Adding an account**: Saves the current login, signs the tool out and restarts extensions. Sign in in the tool's own panel; Kafgir picks the new login up automatically, even across the restart. Cancel (or a 15-minute timeout) puts the previous account back.
 - **Automated Snapshots**: Every swap automatically creates a timestamped backup in `~/.kafgir/backups/<provider>/` before applying changes.
@@ -74,7 +74,7 @@ Kafgir makes adding additional accounts effortless with 4 methods:
 ### Inside VS Code / AntiGravity IDE / Cursor
 1. Install the extension VSIX:
    ```bash
-   code --install-extension kafgir-1.0.0.vsix
+   code --install-extension kafgir-1.1.3.vsix
    ```
    *(Or in Antigravity / Cursor: Extensions view -> `...` -> Install from VSIX...)*
 2. Click the **Kafgir** flame icon on the Activity Bar, or run `Cmd+Shift+P` and choose:
@@ -99,6 +99,9 @@ npm install
 # Compile TypeScript and bundle extension with esbuild
 npm run build
 npm run compile
+
+# Run the tests (macOS)
+npm test
 
 # Package extension into .vsix
 npm run package

@@ -4,10 +4,10 @@ import * as path from 'path';
 import * as os from 'os';
 import { AccountManager } from './AccountManager';
 import { AccountProfile, AIProvider, LimitMetric, ProviderQuota } from '../types';
-import { adapters, claudeAdapter } from './auth/adapters';
-import { parseJson } from './auth/fsUtil';
-import { readJson } from './auth/fsUtil';
-import { agyCurrentUser, agyQuotaSummary } from './auth/agyHub';
+import { adapters, AuthBundle, claudeAdapter } from './auth/adapters';
+import { decodeJwt, parseJson, readJson } from './auth/fsUtil';
+import { agyCurrentUser, AgyQuotaGroup, agyQuotaSummary, AgyUser } from './auth/agyHub';
+import { probeAgyAccount, stopAgyProbes } from './auth/agyProbe';
 import * as claudeStatusLine from './auth/claudeStatusLine';
 
 interface Window {
@@ -31,6 +31,13 @@ const STALE_AFTER_MS = 15 * 60_000;
 /** Older than this, numbers are not shown at all: they no longer describe the current windows. */
 const MAX_AGE_MS = 3 * 3_600_000;
 
+/** Accounts that aren't in use barely change, so they are checked rarely... */
+const INACTIVE_GAP_MS = 30 * 60_000;
+/** ...or sooner when the user asks for a refresh. */
+const INACTIVE_FORCED_GAP_MS = 3 * 60_000;
+/** Windows longer than this belong under "weekly": some plans have no 5-hour limit. */
+const SESSION_WINDOW_MAX_MS = 6 * 3_600_000;
+
 /** Why there's no usage, when we know (shown instead of the generic hint). */
 type NoUsage = { reason: string };
 
@@ -44,6 +51,12 @@ type NoUsage = { reason: string };
  *                 falling back to the latest `rate_limits` event in ~/.codex/sessions/**.jsonl
  *   AntiGravity → the local `agy` API (RetrieveUserQuotaSummary), only after it confirms
  *                 it's signed in as the same account
+ *
+ * Accounts that aren't signed in are read with their saved login, without ever changing it:
+ *   AntiGravity   → a short-lived sandboxed `agy` (see agyProbe.ts; macOS only)
+ *   Codex, Claude → the same endpoints, while the saved access token is still valid. Renewing it
+ *                   would replace the refresh token and could lock the user out, so afterwards the
+ *                   last reading is kept, with windows that have since reset shown as full.
  */
 export class QuotaTracker {
   private timer?: NodeJS.Timeout;
@@ -75,15 +88,64 @@ export class QuotaTracker {
       clearInterval(this.timer);
       this.timer = undefined;
     }
+    stopAgyProbes();
   }
 
   private tick(): void {
-    this.refreshAll().catch((err) => console.error('[Kafgir] Quota refresh failed:', err));
+    this.refreshActive().then(() => this.refreshInactive(INACTIVE_GAP_MS)).catch((err) => console.error('[Kafgir] Quota refresh failed:', err));
   }
 
+  /** User-requested refresh. Resolves once active accounts are done; the others follow as they load. */
   public async refreshAll(): Promise<void> {
+    await this.refreshActive();
+    void this.refreshInactive(INACTIVE_FORCED_GAP_MS).catch((err) =>
+      console.error('[Kafgir] Inactive quota refresh failed:', err)
+    );
+  }
+
+  private async refreshActive(): Promise<void> {
     const providers: AIProvider[] = ['openai', 'gemini', 'claude'];
     for (const p of providers) await this.refreshProvider(p);
+  }
+
+  private inactiveRunning = false;
+
+  /** Updates accounts that aren't signed in, one at a time, asking for each at most every `gapMs`. */
+  public async refreshInactive(gapMs: number): Promise<void> {
+    if (this.inactiveRunning) return;
+    this.inactiveRunning = true;
+    try {
+      for (const { id } of this.accountManager.getProfiles()) {
+        const idle = () => {
+          const p = this.accountManager.getProfile(id);
+          return p && !p.isActive ? p : undefined;
+        };
+        let profile = idle();
+        if (!profile) continue;
+
+        let usage: Usage | undefined;
+        const lastAsked = Math.max(profile.quota?.checkedAt ?? 0, profile.quota?.liveAt ?? 0);
+        const login = Date.now() - lastAsked >= gapMs ? this.accountManager.savedLogin(profile) : null;
+        if (login) {
+          // Saved first, so other windows don't ask for the same account.
+          this.accountManager.updateProfile(id, { quota: { checkedAt: Date.now() } as ProviderQuota });
+          usage = await fetchSavedUsage(profile, login).catch(() => undefined);
+          profile = idle(); // it may have been switched in or removed meanwhile
+          if (!profile) continue;
+        }
+        const quota = buildQuota(profile, usage ?? previousUsage(profile), true);
+        const old = profile.quota;
+        const changed =
+          usage ||
+          quota.source !== old?.source ||
+          quota.sessionLimit?.remainingPercent !== old?.sessionLimit?.remainingPercent ||
+          quota.sessionLimit?.available !== old?.sessionLimit?.available ||
+          quota.weeklyLimit?.remainingPercent !== old?.weeklyLimit?.remainingPercent;
+        if (changed) this.accountManager.updateProfile(id, { quota: quota as ProviderQuota });
+      }
+    } finally {
+      this.inactiveRunning = false;
+    }
   }
 
   /** Syncs one tool's quota for its active account and updates the UI. */
@@ -139,14 +201,8 @@ async function fetchClaudeUsage(profile: AccountProfile): Promise<Usage | undefi
   const live = await adapters.claude.readLive();
   if (!live || adapters.claude.identify(live)?.email.toLowerCase() !== profile.email.toLowerCase()) return undefined;
   const oauth = parseJson(live.credentials)?.claudeAiOauth;
-  // Expired tokens are refreshed by Claude Code itself the next time it runs.
-  if (!oauth?.accessToken || (oauth.expiresAt && oauth.expiresAt < Date.now())) return undefined;
   let status = 0;
-  const data = await getJson(
-    'https://api.anthropic.com/api/oauth/usage',
-    { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
-    (s) => (status = s)
-  );
+  const data = await requestClaudeUsage(oauth, (s) => (status = s));
   if (status === 429) {
     claudeBackoffMs = Math.min(30 * 60_000, Math.max(5 * 60_000, claudeBackoffMs * 2));
     claudeNextFetchAt = Date.now() + claudeBackoffMs;
@@ -154,10 +210,35 @@ async function fetchClaudeUsage(profile: AccountProfile): Promise<Usage | undefi
     claudeBackoffMs = 0;
     claudeNextFetchAt = Date.now() + CLAUDE_MIN_GAP_MS;
   }
-  if (!data) return undefined;
+  return data && claudeUsage(data);
+}
+
+async function requestClaudeUsage(oauth: any, onStatus?: (status: number) => void): Promise<any | undefined> {
+  // Expired tokens are refreshed by Claude Code itself the next time it runs.
+  if (!oauth?.accessToken || (oauth.expiresAt && oauth.expiresAt < Date.now())) return undefined;
+  return getJson(
+    'https://api.anthropic.com/api/oauth/usage',
+    { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
+    onStatus
+  );
+}
+
+function claudeUsage(data: any): Usage | undefined {
   const session = claudeWindow(data.five_hour);
   const weekly = claudeWindow(data.seven_day);
   return session || weekly ? { session, weekly, observedAt: Date.now(), live: true } : undefined;
+}
+
+/** Live usage of an account that isn't signed in, using its saved login read-only. */
+async function fetchSavedUsage(profile: AccountProfile, login: AuthBundle): Promise<Usage | undefined> {
+  if (profile.provider === 'claude') {
+    const data = await requestClaudeUsage(parseJson(login.credentials)?.claudeAiOauth);
+    return data && claudeUsage(data);
+  }
+  if (profile.provider === 'openai') return requestCodexUsage(profile, login);
+  const found = await probeAgyAccount(login);
+  if (found?.user.email?.toLowerCase() !== profile.email.toLowerCase()) return undefined;
+  return agyUsage(found.user, found.groups);
 }
 
 function claudeWindow(w: any): Window | undefined {
@@ -186,8 +267,13 @@ function previousUsage(profile: AccountProfile): Usage | undefined {
   if (!q || q.source !== 'live' || !q.liveAt) return undefined;
   const win = (m: LimitMetric | undefined): Window | undefined =>
     m && m.available !== false ? { usedPercent: m.usedPercent, resetsAt: m.resetTimestamp } : undefined;
-  const session = win(q.sessionLimit);
-  const weekly = win(q.weeklyLimit);
+  let session = win(q.sessionLimit);
+  let weekly = win(q.weeklyLimit);
+  // Kafgir 1.1.2 and older filed a plan's only, longer window under "5-hour".
+  if (!weekly && session?.resetsAt && session.resetsAt - q.liveAt > SESSION_WINDOW_MAX_MS) {
+    weekly = session;
+    session = undefined;
+  }
   if (!session && !weekly) return undefined;
   return { session, weekly, observedAt: q.liveAt, plan: q.planName || undefined, live: true };
 }
@@ -196,8 +282,14 @@ function previousUsage(profile: AccountProfile): Usage | undefined {
 async function fetchCodexUsage(profile: AccountProfile): Promise<Usage | undefined> {
   const live = await adapters.openai.readLive();
   if (!live || adapters.openai.identify(live)?.email.toLowerCase() !== profile.email.toLowerCase()) return undefined;
-  const tokens = parseJson(live['auth.json'])?.tokens;
+  return requestCodexUsage(profile, live);
+}
+
+async function requestCodexUsage(profile: AccountProfile, login: AuthBundle): Promise<Usage | undefined> {
+  const tokens = parseJson(login['auth.json'])?.tokens;
   if (!tokens?.access_token) return undefined;
+  const expiry = decodeJwt(tokens.access_token)?.exp;
+  if (typeof expiry === 'number' && expiry * 1000 < Date.now()) return undefined;
   const headers: Record<string, string> = { Authorization: `Bearer ${tokens.access_token}`, 'User-Agent': 'codex_cli_rs' };
   if (tokens.account_id) headers['ChatGPT-Account-Id'] = tokens.account_id;
   const data = await getJson('https://chatgpt.com/backend-api/wham/usage', headers);
@@ -212,13 +304,25 @@ async function fetchCodexUsage(profile: AccountProfile): Promise<Usage | undefin
     ? `ChatGPT ${data.plan_type.charAt(0).toUpperCase()}${data.plan_type.slice(1)}`
     : undefined;
   return {
-    session: win(rl.primary_window),
-    weekly: win(rl.secondary_window),
+    ...codexWindows([rl.primary_window, rl.secondary_window], win, (w) => w.limit_window_seconds * 1000),
     observedAt: Date.now(),
     live: true,
     plan,
     extra: rl.limit_reached ? 'Limit reached' : undefined
   };
+}
+
+/** Files Codex's windows by length: "primary" is the weekly one on plans without a 5-hour limit. */
+function codexWindows(
+  [primary, secondary]: any[],
+  parse: (w: any) => Window | undefined,
+  lengthMs: (w: any) => number
+): Pick<Usage, 'session' | 'weekly'> {
+  const first = parse(primary);
+  const second = parse(secondary);
+  return first && !second && lengthMs(primary) > SESSION_WINDOW_MAX_MS
+    ? { weekly: first }
+    : { session: first, weekly: second };
 }
 
 /**
@@ -315,7 +419,7 @@ function readCodexUsage(profile: AccountProfile): Usage | undefined {
         w && typeof w.used_percent === 'number'
           ? { usedPercent: w.used_percent, resetsAt: w.resets_at ? w.resets_at * 1000 : undefined }
           : undefined;
-      return { session: win(rl.primary), weekly: win(rl.secondary), observedAt };
+      return { ...codexWindows([rl.primary, rl.secondary], win, (w) => w.window_minutes * 60_000), observedAt };
     }
   }
   return undefined;
@@ -328,8 +432,10 @@ async function readAntigravityUsage(profile: AccountProfile): Promise<Usage | No
     return { reason: `AntiGravity is signed in as ${user.email}` };
   }
   const groups = await agyQuotaSummary();
-  if (!groups || groups.length === 0) return undefined;
+  return groups?.length ? agyUsage(user, groups) : undefined;
+}
 
+function agyUsage(user: AgyUser, groups: AgyQuotaGroup[]): Usage {
   const toWindow = (b?: { remainingFraction: number; resetTime?: string }): Window | undefined =>
     b ? { usedPercent: (1 - b.remainingFraction) * 100, resetsAt: b.resetTime ? Date.parse(b.resetTime) : undefined } : undefined;
   const bucket = (g: (typeof groups)[number] | undefined, w: string) => g?.buckets.find((b) => b.window === w);
@@ -353,7 +459,7 @@ async function readAntigravityUsage(profile: AccountProfile): Promise<Usage | No
     observedAt: Date.now(),
     live: true,
     extra: extra || undefined,
-    plan: user.planName ? `Google AI ${user.planName}` : undefined
+    plan: user.tier ? user.tier : user.planName ? `Google AI ${user.planName}` : undefined
   };
 }
 
@@ -396,10 +502,15 @@ function toMetric(name: string, w: Window | undefined): LimitMetric {
   };
 }
 
-function buildQuota(profile: AccountProfile, found: Usage | NoUsage | undefined): Partial<ProviderQuota> {
+function buildQuota(
+  profile: AccountProfile,
+  found: Usage | NoUsage | undefined,
+  /** Not signed in: nothing here uses it up, so its last reading holds however old it is. */
+  inactive = false
+): Partial<ProviderQuota> {
   let usage = found && !('reason' in found) ? found : undefined;
   let reason = found && 'reason' in found ? found.reason : undefined;
-  if (usage && Date.now() - usage.observedAt > MAX_AGE_MS) {
+  if (usage && !inactive && Date.now() - usage.observedAt > MAX_AGE_MS) {
     reason = `Last reading is ${formatAge(Date.now() - usage.observedAt).replace(' ago', '')} old. ${
       profile.provider === 'claude' && !claudeStatusLine.isInstalled()
         ? 'Enable live Claude usage to keep it current'
@@ -440,7 +551,12 @@ function buildQuota(profile: AccountProfile, found: Usage | NoUsage | undefined)
     stale,
     sessionLimit,
     weeklyLimit,
-    remainingQuotaLabel: `${sessionLimit.remainingPercent}% session • ${weeklyLimit.remainingPercent}% weekly`,
+    remainingQuotaLabel: [
+      sessionLimit.available && `${sessionLimit.remainingPercent}% session`,
+      weeklyLimit.available && `${weeklyLimit.remainingPercent}% weekly`
+    ]
+      .filter(Boolean)
+      .join(' • '),
     extraUsageInfo: usage.extra ?? `Updated ${formatAge(ageMs)}`,
     ...(usage.plan ? { planName: usage.plan, tierName: usage.plan } : {}),
     tokensRemaining: Math.round(((profile.quota?.tokensLimit || 1_000_000) * lowest) / 100),

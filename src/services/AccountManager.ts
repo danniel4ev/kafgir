@@ -746,6 +746,11 @@ export class AccountManager implements vscode.Disposable {
     return this.profiles.find((p) => p.provider === provider && p.isActive);
   }
 
+  /** The login saved for an account, or null. */
+  public savedLogin(profile: AccountProfile): AuthBundle | null {
+    return this.vault.load(profile.provider, profile.id);
+  }
+
   public getPresets(): GlobalPreset[] {
     return [...this.presets];
   }

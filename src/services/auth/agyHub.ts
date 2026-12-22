@@ -1,5 +1,7 @@
 import { findAgyHubs, AgyHub } from './processes';
 
+export type HubAddress = Pick<AgyHub, 'port' | 'csrfToken'>;
+
 /**
  * Read-only client for the local API of AntiGravity's `agy --hub` process
  * (the same one the AntiGravity extension talks to). Used to ask which account
@@ -10,6 +12,8 @@ export interface AgyUser {
   email?: string;
   name?: string;
   planName?: string;
+  /** Full plan label, e.g. "Google AI Pro" or "Antigravity Starter Quota". */
+  tier?: string;
 }
 
 export interface AgyBucket {
@@ -29,8 +33,7 @@ async function pickHub(): Promise<AgyHub | undefined> {
   return hubs.find((h) => h.ours) ?? hubs[hubs.length - 1];
 }
 
-async function call<T>(method: string): Promise<T | undefined> {
-  const hub = await pickHub();
+async function call<T>(hub: HubAddress | undefined, method: string): Promise<T | undefined> {
   if (!hub) return undefined;
   try {
     const res = await fetch(
@@ -54,16 +57,20 @@ async function call<T>(method: string): Promise<T | undefined> {
 }
 
 /** The account AntiGravity is signed in with right now, or undefined if it can't be reached. */
-export async function agyCurrentUser(): Promise<AgyUser | undefined> {
-  const r = await call<any>('GetUserStatus');
+export const agyCurrentUser = async () => currentUser(await pickHub());
+
+/** Quota groups (e.g. "Gemini Models", "Claude and GPT models"), each with 5h and/or weekly buckets. */
+export const agyQuotaSummary = async () => quotaSummary(await pickHub());
+
+export async function currentUser(hub: HubAddress | undefined): Promise<AgyUser | undefined> {
+  const r = await call<any>(hub, 'GetUserStatus');
   const s = r?.userStatus;
   if (!s) return undefined;
-  return { email: s.email, name: s.name, planName: s.planStatus?.planInfo?.planName };
+  return { email: s.email, name: s.name, planName: s.planStatus?.planInfo?.planName, tier: s.userTier?.description };
 }
 
-/** Quota groups (e.g. "Gemini Models", "Claude and GPT models"), each with 5h and weekly buckets. */
-export async function agyQuotaSummary(): Promise<AgyQuotaGroup[] | undefined> {
-  const r = await call<any>('RetrieveUserQuotaSummary');
+export async function quotaSummary(hub: HubAddress | undefined): Promise<AgyQuotaGroup[] | undefined> {
+  const r = await call<any>(hub, 'RetrieveUserQuotaSummary');
   const groups = r?.response?.groups;
   if (!Array.isArray(groups)) return undefined;
   return groups.map((g: any) => ({

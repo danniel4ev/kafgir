@@ -1,4 +1,6 @@
-import { run } from './fsUtil';
+import * as os from 'os';
+import * as path from 'path';
+import { readJson, run } from './fsUtil';
 
 interface Proc {
   pid: number;
@@ -54,19 +56,33 @@ function isAlive(pid: number): boolean {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Since agy 1.5.2 the API token is no longer on the command line. Each hub publishes it (readable
+ * by this user only) in ~/.gemini/<app data dir>/daemon/hub_<port>.json. Files of dead hubs stay
+ * behind and ports get reused, so the pid must match.
+ */
+function publishedToken(pid: number, port: number, command: string): string {
+  const appDir = command.match(/--app_data_dir[= ]([\w.-]+)/)?.[1] ?? 'antigravity';
+  const info = readJson(path.join(os.homedir(), '.gemini', appDir, 'daemon', `hub_${port}.json`));
+  return info?.pid === pid && typeof info.csrfToken === 'string' ? info.csrfToken : '';
+}
+
 /** Running AntiGravity `agy --hub` background processes, with their local API port and token. */
 export async function findAgyHubs(): Promise<AgyHub[]> {
   const procs = await listProcesses('agy');
   return procs
     .filter((p) => /[\\/]\.gemini[\\/]bin[\\/]agy(\.exe)?\b/i.test(p.command) && /\s--hub\b/.test(p.command))
-    .map((p) => ({
-      pid: p.pid,
-      ppid: p.ppid,
-      port: Number(p.command.match(/--hub-port[= ](\d+)/)?.[1] ?? 0),
-      csrfToken: p.command.match(/--csrf_token[= ](\S+)/)?.[1] ?? '',
-      ours: p.ppid === process.pid,
-      orphan: p.ppid <= 1 || !isAlive(p.ppid)
-    }));
+    .map((p) => {
+      const port = Number(p.command.match(/--hub-port[= ](\d+)/)?.[1] ?? 0);
+      return {
+        pid: p.pid,
+        ppid: p.ppid,
+        port,
+        csrfToken: p.command.match(/--csrf_token[= ](\S+)/)?.[1] ?? publishedToken(p.pid, port, p.command),
+        ours: p.ppid === process.pid,
+        orphan: p.ppid <= 1 || !isAlive(p.ppid)
+      };
+    });
 }
 
 /**

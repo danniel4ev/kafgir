@@ -20,10 +20,18 @@ async function macGet(service: string, account?: string): Promise<string | null>
   return r.code === 0 ? r.stdout.replace(/\n$/, '') : null;
 }
 
+/** `security -i` reads at most this many bytes per line; a longer one would save a cut-off secret. */
+const MAC_MAX_LINE = 4095;
+
 async function macSet(service: string, account: string, value: string): Promise<boolean> {
   const hex = Buffer.from(value, 'utf8').toString('hex');
   const q = (s: string) => s.replace(/"/g, '');
-  const r = await run('security', ['-i'], `add-generic-password -U -a "${q(account)}" -s "${q(service)}" -X ${hex}\n`);
+  const line = `add-generic-password -U -a "${q(account)}" -s "${q(service)}" -X ${hex}\n`;
+  if (Buffer.byteLength(line) > MAC_MAX_LINE) {
+    console.error(`[Kafgir] Login for "${service}" is too long for the keychain tool; left it unchanged.`);
+    return false;
+  }
+  const r = await run('security', ['-i'], line);
   if (r.code !== 0 || /error/i.test(r.stderr)) return false;
   return (await macGet(service, account)) === value;
 }

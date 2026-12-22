@@ -2693,6 +2693,8 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           return v < 25 ? '#ff1744' : v < 60 ? '#ffb703' : '#00ff88';
         };
 
+        const usageTitle = liveUsage && prof.quota.updatedAt ? 'Checked ' + timeAgo(prof.quota.updatedAt) : 'No usage reading yet';
+
         const card = document.createElement('div');
         card.className = 'profile-card' + (prof.isActive ? ' active-profile' : '');
 
@@ -2719,7 +2721,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           </div>
           <div class="profile-card-bottom">
             <div class="profile-tier-badge">\${esc(prof.quota.planName || prof.tier)}</div>
-            <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px;">
+            <div title="\${esc(usageTitle)}" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); display: flex; gap: 8px;">
               <span>5h: <strong style="color: \${metricColor(prof.quota.sessionLimit)}">\${metricText(prof.quota.sessionLimit)}</strong></span>
               <span>Wk: <strong style="color: \${metricColor(prof.quota.weeklyLimit)}">\${metricText(prof.quota.weeklyLimit)}</strong></span>
             </div>
