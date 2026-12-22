@@ -119,5 +119,21 @@ export async function handleWebviewMessage(
         .getConfiguration('kafgir')
         .update('soundEffects', !!msg.payload?.enabled, vscode.ConfigurationTarget.Global);
       break;
+
+    case 'cycleCompanion':
+      await vscode.commands.executeCommand('kafgir.cycleCompanion');
+      break;
+
+    case 'pickCompanion':
+      await vscode.commands.executeCommand('kafgir.pickCompanion');
+      break;
+
+    case 'companionInteract':
+      await vscode.commands.executeCommand('kafgir.companionInteract');
+      break;
+
+    case 'openStage':
+      await vscode.commands.executeCommand('kafgir.openStage');
+      break;
   }
 }

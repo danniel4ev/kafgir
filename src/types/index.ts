@@ -1,5 +1,50 @@
 export type AIProvider = 'openai' | 'gemini' | 'claude';
 
+export type CompanionId =
+  | 'cat'
+  | 'fox'
+  | 'duck'
+  | 'shiba'
+  | 'axolotl'
+  | 'jumper'
+  | 'slime'
+  | 'ghostie'
+  | 'invader'
+  | 'knight'
+  | 'codex-bot'
+  | 'agy-bird'
+  | 'claude-crab';
+
+export type CompanionMode = 'all' | 'stage' | 'perches' | 'off';
+export type CompanionFrequency = 'calm' | 'normal' | 'lively';
+export type CompanionMood = 'active' | 'typing' | 'sleepy' | 'frozen' | 'celebrate' | 'warning' | 'critical';
+
+export interface CompanionSettings {
+  mode: CompanionMode;
+  character: 'auto' | CompanionId;
+  maxPets: number;
+  frequency: CompanionFrequency;
+  typingReactive: boolean;
+  speechBubbles: boolean;
+}
+
+export interface CompanionState {
+  settings: CompanionSettings;
+  activeCharacter: CompanionId;
+  mood: CompanionMood;
+  /** Normalized 0..1 burst rate derived strictly from edit timestamps (never content). */
+  typingRate: number;
+  isLateNight: boolean;
+  sessionMinutes: number;
+  wellnessTick: number;
+  busyProviders: AIProvider[];
+  quotaAlert: 'healthy' | 'warning' | 'critical';
+  lastSwitchAt?: number;
+  lastSwitchProvider?: AIProvider;
+  /** Human-readable reason for the current mood, shown on hover. */
+  statusText: string;
+}
+
 export interface QuotaHistoryItem {
   timestamp: number;
   tokensUsed: number;
@@ -106,11 +151,22 @@ export interface SkillReport {
   sessions: LiveSession[];
   /** Open sessions, including ones with no skills loaded. */
   openSessions: number;
+  /** Working sessions right now, including ones that haven't loaded a skill. */
+  busySessions?: number;
+  /** Last time a working session wrote anything. Drives the animation only; never a reason to re-render. */
+  activeAt?: number;
   /** Most recent skill load seen, for the empty state. */
   lastUsed?: { name: string; at: number };
   /** Why nothing can be shown (e.g. sqlite3 missing). */
   note?: string;
 }
+
+/** Whether an agent is mid-turn, and how long ago it last produced output (relative, so clocks needn't match). */
+export interface ProviderActivity {
+  busy: boolean;
+  quietMs: number;
+}
+export type ActivityState = Partial<Record<AIProvider, ProviderActivity>>;
 
 export interface TelemetryState {
   profiles: AccountProfile[];
@@ -123,8 +179,11 @@ export interface TelemetryState {
   isDevelopment?: boolean;
   pendingLogin?: PendingLoginInfo;
   skills?: Partial<Record<AIProvider, SkillReport>>;
+  activity?: ActivityState;
   /** Kafgir's status-line script is feeding it Claude Code's live usage limits. */
   claudeLiveUsage?: boolean;
+  /** Live state for animated coding companions in webviews & status bar. */
+  companions?: CompanionState;
 }
 
 export interface PendingLoginInfo {
@@ -149,19 +208,25 @@ export interface WebviewMessage {
     | 'toggleSound'
     | 'toggleAutoSwapCli'
     | 'restartExtensionHost'
-    | 'enableClaudeLiveUsage';
+    | 'enableClaudeLiveUsage'
+    | 'cycleCompanion'
+    | 'pickCompanion'
+    | 'companionInteract'
+    | 'openStage';
   payload?: any;
 }
 
 export interface ExtensionMessage {
   type:
     | 'telemetryUpdate'
+    | 'activityUpdate'
     | 'switchSuccess'
     | 'switchError'
     | 'switchAuthRequired'
     | 'openManageProfiles'
     | 'quotaRefreshed'
     | 'scanSuccess'
-    | 'notification';
+    | 'notification'
+    | 'companionEvent';
   payload?: any;
 }

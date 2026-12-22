@@ -4,9 +4,11 @@ import * as path from 'path';
 import { AccountManager, PROVIDER_LABEL } from './services/AccountManager';
 import { QuotaTracker } from './services/QuotaTracker';
 import { SkillTracker } from './services/SkillTracker';
+import { CompanionController } from './services/CompanionController';
 import * as claudeStatusLine from './services/auth/claudeStatusLine';
 import { StatusBarManager } from './services/StatusBarManager';
 import { KafgirViewProvider } from './providers/KafgirViewProvider';
+import { KafgirStageProvider } from './providers/KafgirStageProvider';
 import { KafgirPanel } from './providers/KafgirPanel';
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -104,10 +106,40 @@ export async function activate(context: vscode.ExtensionContext) {
   const statusBarManager = new StatusBarManager(accountManager);
   context.subscriptions.push(statusBarManager);
 
+  // Initialize animated coding companions (webviews + dedicated status bar item)
+  const companionController = new CompanionController();
+  accountManager.setCompanionProvider(() => companionController.getState());
+  context.subscriptions.push(companionController);
+
   // Register Sidebar Webview Provider
   const viewProvider = new KafgirViewProvider(context.extensionUri, accountManager, quotaTracker);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(KafgirViewProvider.viewType, viewProvider)
+  );
+
+  // Register Full-Width Bottom Panel Stage Provider
+  const stageProvider = new KafgirStageProvider(context.extensionUri, accountManager, quotaTracker);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(KafgirStageProvider.viewType, stageProvider)
+  );
+
+  // Sync companion state with Kafgir telemetry, account switches & events
+  companionController.syncFromTelemetry(accountManager.getTelemetryState());
+  context.subscriptions.push(
+    accountManager.onDidUpdate((state) => companionController.syncFromTelemetry(state)),
+    accountManager.onDidSwitch((provider) => companionController.notifySwitch(provider)),
+    companionController.onDidUpdate(() => accountManager.refreshViews()),
+    companionController.onDidEvent((payload) => {
+      viewProvider.postMessage({ type: 'companionEvent', payload });
+      stageProvider.postMessage({ type: 'companionEvent', payload });
+      KafgirPanel.currentPanel?.postMessage({ type: 'companionEvent', payload });
+    }),
+    vscode.commands.registerCommand('kafgir.cycleCompanion', () => companionController.cycleCompanion()),
+    vscode.commands.registerCommand('kafgir.pickCompanion', () => companionController.pickCompanion()),
+    vscode.commands.registerCommand('kafgir.companionInteract', () => companionController.notifyInteract()),
+    vscode.commands.registerCommand('kafgir.openStage', async () => {
+      await vscode.commands.executeCommand('workbench.view.extension.kafgir-stage-panel');
+    })
   );
 
   // Command: Open Full Command Center Tab

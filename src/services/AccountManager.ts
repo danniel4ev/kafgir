@@ -5,7 +5,9 @@ import * as vscode from 'vscode';
 import * as claudeStatusLine from './auth/claudeStatusLine';
 import {
   AccountProfile,
+  ActivityState,
   AIProvider,
+  CompanionState,
   GlobalPreset,
   PendingLoginInfo,
   ProviderQuota,
@@ -19,6 +21,8 @@ import { agyCurrentUser } from './auth/agyHub';
 const STATE_VERSION = 2;
 /** Background re-save of live logins, so refreshed tokens never go stale in the vault. */
 const SYNC_INTERVAL_MS = 60_000;
+/** Activity is repeated this often even when unchanged, so a view can tell when we've gone away. */
+const ACTIVITY_BEAT_MS = 10_000;
 const LOGIN_POLL_MS = 2_000;
 /** Give up waiting for a sign-in after this long and restore the previous account. */
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
@@ -80,6 +84,7 @@ export class AccountManager implements vscode.Disposable {
   private readonly rootDir: string;
   private readonly statePath: string;
   private readonly vault: CredentialVault;
+  private companionProvider?: () => CompanionState | undefined;
 
   private queue: Promise<unknown> = Promise.resolve();
   private syncTimer?: NodeJS.Timeout;
@@ -122,6 +127,7 @@ export class AccountManager implements vscode.Disposable {
     if (this.syncTimer) clearInterval(this.syncTimer);
     this.onDidUpdateEmitter.dispose();
     this.onDidSwitchEmitter.dispose();
+    this.onDidActivityEmitter.dispose();
   }
 
   // ───────────────────────── state ─────────────────────────
@@ -848,12 +854,41 @@ export class AccountManager implements vscode.Disposable {
   }
 
   private skillReports: TelemetryState['skills'] = {};
+  private activityKey = '';
+  private activitySentAt = 0;
+  private readonly onDidActivityEmitter = new vscode.EventEmitter<ActivityState>();
+  /** Small, frequent signal that drives the "agent is working" animation without re-rendering the views. */
+  public readonly onDidActivity = this.onDidActivityEmitter.event;
 
   /** Live skill activity lives only in memory; it's re-read from the tools' own session logs. */
   public setSkillReports(reports: TelemetryState['skills']): void {
-    const changed = JSON.stringify(reports) !== JSON.stringify(this.skillReports);
+    // Timestamps move on every poll while an agent works; only what the views print is a change.
+    const shown = (r: TelemetryState['skills']) =>
+      JSON.stringify(r, (k, v) => (k === 'lastActivity' || k === 'activeAt' ? undefined : v));
+    const changed = shown(reports) !== shown(this.skillReports);
     this.skillReports = reports;
     if (changed) this.notifyUpdate();
+
+    const key = PROVIDERS.map((p) => `${reports?.[p]?.busySessions ?? 0}:${reports?.[p]?.activeAt ?? 0}`).join();
+    const beat = Date.now() - this.activitySentAt >= ACTIVITY_BEAT_MS;
+    if ((key !== this.activityKey || beat) && !this.disposed) {
+      this.activityKey = key;
+      this.activitySentAt = Date.now();
+      this.onDidActivityEmitter.fire(this.getActivity());
+    }
+  }
+
+  private getActivity(): ActivityState {
+    const out: ActivityState = {};
+    for (const p of PROVIDERS) {
+      const r = this.skillReports?.[p];
+      if (r) out[p] = { busy: (r.busySessions ?? 0) > 0, quietMs: Math.max(0, Date.now() - (r.activeAt ?? 0)) };
+    }
+    return out;
+  }
+
+  public setCompanionProvider(fn: () => CompanionState | undefined): void {
+    this.companionProvider = fn;
   }
 
   public getTelemetryState(): TelemetryState {
@@ -877,7 +912,9 @@ export class AccountManager implements vscode.Disposable {
       isDevelopment: this.context?.extensionMode === vscode.ExtensionMode.Development,
       pendingLogin,
       skills: this.skillReports,
-      claudeLiveUsage: claudeStatusLine.isInstalled()
+      activity: this.getActivity(),
+      claudeLiveUsage: claudeStatusLine.isInstalled(),
+      companions: this.companionProvider?.()
     };
   }
 

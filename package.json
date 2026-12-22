@@ -2,7 +2,7 @@
   "name": "kafgir",
   "displayName": "Kafgir (کفگیر): AI Quota & Account Switcher",
   "description": "Real-time quota telemetry & 1-click account switching for GPT Codex, AntiGravity, and Claude Code with venom & fiery UI.",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "publisher": "danniel4ev",
   "author": "Mahdi Yaghoubi",
   "license": "MIT",
@@ -44,6 +44,13 @@
           "title": "Kafgir (کفگیر) Command Center",
           "icon": "media/icon-activitybar.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "kafgir-stage-panel",
+          "title": "Kafgir Stage",
+          "icon": "media/icon-activitybar.svg"
+        }
       ]
     },
     "views": {
@@ -52,6 +59,13 @@
           "type": "webview",
           "id": "kafgir.view",
           "name": "AI Quotas & Profiles"
+        }
+      ],
+      "kafgir-stage-panel": [
+        {
+          "type": "webview",
+          "id": "kafgir.stage",
+          "name": "Kafgir Stage"
         }
       ]
     },
@@ -107,26 +121,27 @@
         "command": "kafgir.disableClaudeLiveUsage",
         "title": "Kafgir: Disable Live Claude Usage",
         "category": "Kafgir"
+      },
+      {
+        "command": "kafgir.pickCompanion",
+        "title": "Kafgir: Pick Coding Companion",
+        "category": "Kafgir",
+        "icon": "$(smiley)"
+      },
+      {
+        "command": "kafgir.cycleCompanion",
+        "title": "Kafgir: Cycle Next Companion",
+        "category": "Kafgir",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "kafgir.openStage",
+        "title": "Kafgir: Open Companion Stage (Bottom Panel)",
+        "category": "Kafgir",
+        "icon": "$(play)"
       }
     ],
     "menus": {
-      "view/title": [
-        {
-          "command": "kafgir.scanAccounts",
-          "when": "view == kafgir.view",
-          "group": "navigation"
-        },
-        {
-          "command": "kafgir.refreshQuotas",
-          "when": "view == kafgir.view",
-          "group": "navigation"
-        },
-        {
-          "command": "kafgir.openDashboard",
-          "when": "view == kafgir.view",
-          "group": "navigation"
-        }
-      ],
       "commandPalette": [
         {
           "command": "kafgir.openDashboard"
@@ -154,6 +169,15 @@
         },
         {
           "command": "kafgir.disableClaudeLiveUsage"
+        },
+        {
+          "command": "kafgir.pickCompanion"
+        },
+        {
+          "command": "kafgir.cycleCompanion"
+        },
+        {
+          "command": "kafgir.openStage"
         }
       ]
     },
@@ -185,6 +209,65 @@
           ],
           "default": "adaptive",
           "description": "Flame animation intensity style."
+        },
+        "kafgir.companionsMode": {
+          "type": "string",
+          "enum": [
+            "all",
+            "stage",
+            "perches",
+            "off"
+          ],
+          "default": "all",
+          "description": "Where animated coding companions appear: both the bottom Kafgir Stage and busy card perches, Stage only, card perches only, or off."
+        },
+        "kafgir.companionCharacter": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "cat",
+            "fox",
+            "duck",
+            "shiba",
+            "axolotl",
+            "jumper",
+            "slime",
+            "ghostie",
+            "invader",
+            "knight",
+            "codex-bot",
+            "agy-bird",
+            "claude-crab"
+          ],
+          "default": "auto",
+          "description": "Active companion character, or 'auto' to rotate and feature cameos."
+        },
+        "kafgir.companionsMaxPets": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 3,
+          "description": "Maximum number of roaming companions walking across the bottom Kafgir Stage."
+        },
+        "kafgir.companionsFrequency": {
+          "type": "string",
+          "enum": [
+            "calm",
+            "normal",
+            "lively"
+          ],
+          "default": "normal",
+          "description": "How often companions stroll, pop in for cameos, and animate status bar frames."
+        },
+        "kafgir.companionsTypingReactive": {
+          "type": "boolean",
+          "default": true,
+          "description": "React to editor typing bursts (uses timestamps only — never reads or stores code) to wake and speed up companions."
+        },
+        "kafgir.companionsSpeechBubbles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show short witty dev quips, agent-status callouts, and gentle late-night/break reminders."
         }
       }
     }

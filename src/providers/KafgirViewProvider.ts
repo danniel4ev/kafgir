@@ -22,6 +22,7 @@ export class KafgirViewProvider implements vscode.WebviewViewProvider {
         });
       }
     });
+    this.accountManager.onDidActivity((payload) => this.postMessage({ type: 'activityUpdate', payload }));
   }
 
   public resolveWebviewView(
@@ -37,11 +38,17 @@ export class KafgirViewProvider implements vscode.WebviewViewProvider {
     };
 
     const state = this.accountManager.getTelemetryState();
-    webviewView.webview.html = getWebviewContent(JSON.stringify(state), false);
+    webviewView.webview.html = getWebviewContent(JSON.stringify(state), false, true);
 
     webviewView.webview.onDidReceiveMessage(async (data: WebviewMessage) => {
       await this.handleMessage(data);
     });
+  }
+
+  public postMessage(message: { type: string; payload?: unknown }): void {
+    if (this._view) {
+      void this._view.webview.postMessage(message);
+    }
   }
 
   private sendTelemetry(): void {

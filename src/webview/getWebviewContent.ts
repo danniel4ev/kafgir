@@ -1,4 +1,6 @@
-export function getWebviewContent(stateJson: string, isStandalone: boolean = false): string {
+import { COMPANION_SCRIPT, COMPANION_STYLES } from './companions';
+
+export function getWebviewContent(stateJson: string, isStandalone: boolean = false, isSidebar: boolean = false): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -357,16 +359,267 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       background: rgba(0, 255, 136, 0.1);
     }
 
-    /* 3-COLUMN PROVIDER MATRIX */
+    /* 3-COLUMN PROVIDER MATRIX (wide dashboard) & SEGMENTED SWITCHER (sidebar / narrow) */
+    .provider-switcher {
+      display: none;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      padding: 5px;
+      border-radius: 14px;
+      background: rgba(10, 14, 22, 0.85);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .provider-switch-btn {
+      appearance: none;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 8px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-display);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      min-width: 0;
+      transition: background 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .provider-switch-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .provider-switch-btn[aria-selected="true"] {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .provider-switch-btn[data-provider="openai"][aria-selected="true"] {
+      border-color: rgba(203, 213, 225, 0.4);
+      box-shadow: 0 0 14px rgba(203, 213, 225, 0.12);
+    }
+
+    .provider-switch-btn[data-provider="gemini"][aria-selected="true"] {
+      border-color: rgba(66, 133, 244, 0.48);
+      box-shadow: 0 0 14px rgba(66, 133, 244, 0.16);
+    }
+
+    .provider-switch-btn[data-provider="claude"][aria-selected="true"] {
+      border-color: rgba(217, 119, 87, 0.5);
+      box-shadow: 0 0 14px rgba(217, 119, 87, 0.16);
+    }
+
+    .provider-switch-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .provider-switch-pct {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      opacity: 0.78;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .provider-switch-btn[aria-selected="true"] .provider-switch-pct {
+      opacity: 1;
+    }
+
+    .provider-switch-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: none;
+      background: #00f0ff;
+      box-shadow: 0 0 8px #00f0ff;
+      animation: switchBusyPulse 1s ease-in-out infinite alternate;
+    }
+
+    .provider-switch-btn[data-busy="true"] .provider-switch-dot {
+      display: inline-block;
+    }
+
+    @keyframes switchBusyPulse {
+      from { transform: scale(0.8); opacity: 0.65; }
+      to { transform: scale(1.25); opacity: 1; }
+    }
+
+    .btn-secondary-scan {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: transparent;
+      border: 1px dashed rgba(255, 255, 255, 0.16);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+    }
+
+    .btn-secondary-scan:hover {
+      color: var(--text-primary);
+      border-color: rgba(0, 255, 136, 0.45);
+      background: rgba(0, 255, 136, 0.06);
+    }
+
     .provider-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 24px;
     }
 
+    body.is-sidebar {
+      padding: 12px;
+    }
+
+    body.is-sidebar .app-container {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      gap: 14px;
+    }
+
+    body.is-sidebar .hud-header {
+      padding: 12px;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    body.is-sidebar .brand-section {
+      min-width: 0;
+      gap: 10px;
+    }
+
+    body.is-sidebar .brand-subtitle {
+      font-size: 11px;
+      line-height: 1.3;
+    }
+
+    body.is-sidebar .hud-actions {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    body.is-sidebar .hud-actions .btn-venom {
+      flex: 1 1 auto;
+      justify-content: center;
+      min-width: 0;
+      padding: 7px 10px;
+      font-size: 10.5px;
+    }
+
+    body.is-sidebar .provider-switcher {
+      display: grid;
+      width: 100%;
+      gap: 4px;
+      padding: 4px;
+    }
+
+    body.is-sidebar .provider-switch-btn {
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 4px;
+      font-size: 10.5px;
+      line-height: 1.15;
+    }
+
+    body.is-sidebar .provider-switch-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    body.is-sidebar .provider-grid {
+      grid-template-columns: minmax(0, 1fr);
+      width: 100%;
+      min-width: 0;
+    }
+
+    body.is-sidebar .provider-column {
+      display: none;
+      width: 100%;
+      min-width: 0;
+      margin-top: 16px;
+      padding: 14px;
+      gap: 14px;
+    }
+
+    body.is-sidebar .provider-column.is-active-tab {
+      display: flex;
+    }
+
+    body.is-sidebar .col-header {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    body.is-sidebar .reactor-tabs {
+      flex-wrap: nowrap;
+      gap: 4px;
+    }
+
+    body.is-sidebar .reactor-tab {
+      padding: 6px 8px;
+      font-size: 10.5px;
+      min-width: 0;
+    }
+
+    body.is-sidebar .mini-telemetry-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    body.is-sidebar .live-usage-callout {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    body.is-sidebar .live-usage-callout .btn-venom {
+      justify-content: center;
+    }
+
+    body.is-sidebar .skills-head {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .provider-switch-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
     @media (max-width: 1080px) {
+      .provider-switcher {
+        display: grid;
+      }
       .provider-grid {
         grid-template-columns: 1fr;
+      }
+      .provider-column {
+        display: none;
+      }
+      .provider-column.is-active-tab {
+        display: flex;
       }
     }
 
@@ -1858,9 +2111,10 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       from { transform: translateY(20px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
     }
+${COMPANION_STYLES}
   </style>
 </head>
-<body>
+<body class="${isSidebar ? 'is-sidebar' : ''}">
 
   <div class="app-container">
     
@@ -1890,14 +2144,6 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           </svg>
         </button>
 
-        <button id="btn-scan-system" class="btn-venom btn-venom-sm" title="Scan local CLI configs for accounts">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          Scan Accounts
-        </button>
-
         <button id="btn-refresh-all" class="btn-venom btn-venom-sm" title="Refresh all provider telemetry">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="23 4 23 10 17 10"></polyline>
@@ -1925,24 +2171,37 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       </div>
     </header>
 
-    <!-- Global Preset Switcher Bar -->
-    <section class="preset-bar">
-      <div class="preset-label">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-        </svg>
-        All-in-One Global Presets:
-      </div>
-      <div class="preset-pill-group" id="preset-pill-container">
-        <!-- Rendered dynamically -->
-      </div>
-    </section>
+    <!-- Provider Switcher Tabs (left sidebar & narrow viewports) -->
+    <nav class="provider-switcher" role="tablist" aria-label="Switch AI Provider">
+      <button type="button" class="provider-switch-btn" role="tab" id="switch-tab-openai" data-provider="openai" aria-selected="true" aria-controls="col-openai">
+        <span class="provider-switch-name">Codex</span>
+        <span class="provider-switch-meta">
+          <span class="provider-switch-dot" aria-hidden="true"></span>
+          <span class="provider-switch-pct" id="switch-pct-openai">—</span>
+        </span>
+      </button>
+      <button type="button" class="provider-switch-btn" role="tab" id="switch-tab-gemini" data-provider="gemini" aria-selected="false" aria-controls="col-gemini">
+        <span class="provider-switch-name">AntiGravity</span>
+        <span class="provider-switch-meta">
+          <span class="provider-switch-dot" aria-hidden="true"></span>
+          <span class="provider-switch-pct" id="switch-pct-gemini">—</span>
+        </span>
+      </button>
+      <button type="button" class="provider-switch-btn" role="tab" id="switch-tab-claude" data-provider="claude" aria-selected="false" aria-controls="col-claude">
+        <span class="provider-switch-name">Claude</span>
+        <span class="provider-switch-meta">
+          <span class="provider-switch-dot" aria-hidden="true"></span>
+          <span class="provider-switch-pct" id="switch-pct-claude">—</span>
+        </span>
+      </button>
+    </nav>
 
     <!-- 3-Column Provider Matrix -->
     <main class="provider-grid">
 
       <!-- Column 1: GPT Codex / OpenAI -->
       <div class="provider-column" id="col-openai">
+        <div class="companion-perch" id="perch-openai" aria-hidden="true"></div>
         <div class="col-header">
           <div class="col-title-wrap">
             <div class="provider-avatar avatar-openai">
@@ -1970,6 +2229,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
 
       <!-- Column 2: AntiGravity (AGY) / Gemini -->
       <div class="provider-column" id="col-gemini">
+        <div class="companion-perch" id="perch-gemini" aria-hidden="true"></div>
         <div class="col-header">
           <div class="col-title-wrap">
             <div class="provider-avatar avatar-gemini">
@@ -1995,6 +2255,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
 
       <!-- Column 3: Claude Code / Anthropic -->
       <div class="provider-column" id="col-claude">
+        <div class="companion-perch" id="perch-claude" aria-hidden="true"></div>
         <div class="col-header">
           <div class="col-title-wrap">
             <div class="provider-avatar avatar-claude">
@@ -2052,7 +2313,15 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           <button class="manage-tab" data-tab="openai">Codex (<span id="count-openai">0</span>)</button>
           <button class="manage-tab" data-tab="claude">Claude (<span id="count-claude">0</span>)</button>
         </div>
-        <button class="btn-venom btn-venom-sm" id="btn-toggle-create-profile" style="gap: 6px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn-secondary-scan" id="btn-scan-system" title="Scan local CLI configs for signed-in accounts">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            Scan Accounts
+          </button>
+          <button class="btn-venom btn-venom-sm" id="btn-toggle-create-profile" style="gap: 6px;">
           <span id="btn-toggle-create-icon" style="display: inline-flex; align-items: center;">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -2061,6 +2330,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           </span>
           <span id="btn-toggle-create-text">New Profile</span>
         </button>
+        </div>
       </div>
 
       <!-- Content Area -->
@@ -2246,6 +2516,29 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         osc.start(now);
         osc.stop(now + 0.3);
       }
+
+      playCompanionChirp(pitchOffset = 1) {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const base = 440 * Math.max(0.7, Math.min(1.8, pitchOffset || 1));
+        [base, base * 1.25].forEach((freq, idx) => {
+          const t = now + idx * 0.045;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t + 0.06);
+          gain.gain.setValueAtTime(0.08, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.095);
+        });
+      }
     }
 
     const synth = new SoundSynth();
@@ -2264,6 +2557,16 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       return rem >= 50 ? 'Plenty left' : rem >= 20 ? 'Running low' : rem > 0 ? 'Almost out' : 'Limit reached';
     }
 
+    /** Without news from the extension for this long, stop claiming the agent is working. */
+    const ACTIVITY_TTL_MS = 30000;
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+    /**
+     * Calm: bubbles drift up and fade. Working: they are drawn into an intake at the top centre,
+     * speeding up, stretching and shrinking as they go in. "flow" (0…1) blends between the two, so
+     * starting and stopping are eased; it surges when the agent produces output and ebbs in between.
+     */
     class BubbleField {
       constructor(canvasId) {
         this.canvas = document.getElementById(canvasId);
@@ -2272,15 +2575,21 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         this.hue = 142;
         this.targetHue = 142;
         this.energy = 0.3; // 0 calm … 1 frantic
+        this.busy = false;
+        this.lastOutputAt = 0;
+        this.expiresAt = Infinity;
+        this.flow = 0;
+        this.gulp = 0; // intake glow, fed by each bubble it swallows
         this.known = true;
         this.visible = true;
         this.bubbles = [];
         this.frame = 0;
+        this.lastTick = 0;
 
         const host = this.canvas.parentElement;
         new ResizeObserver(() => this.resize()).observe(host);
         new IntersectionObserver((entries) => {
-          this.visible = entries.some((e) => e.isIntersecting);
+          this.visible = entries[entries.length - 1].isIntersecting;
           this.kick();
         }).observe(host);
         document.addEventListener('visibilitychange', () => this.kick());
@@ -2289,30 +2598,39 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       }
 
       resize() {
-        const rect = this.canvas.parentElement.getBoundingClientRect();
+        const w = this.canvas.parentElement.clientWidth;
+        const h = this.canvas.parentElement.clientHeight;
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        this.w = rect.width;
-        this.h = rect.height;
-        this.canvas.width = Math.round(rect.width * dpr);
-        this.canvas.height = Math.round(rect.height * dpr);
+        // Setting a canvas's size wipes it, so only do it when the size really changed.
+        if (!w || !h || (w === this.w && h === this.h && dpr === this.dpr)) return;
+        for (const b of this.bubbles) {
+          b.x *= w / this.w;
+          b.y *= h / this.h;
+        }
+        this.w = w;
+        this.h = h;
+        this.dpr = dpr;
+        this.canvas.width = Math.round(w * dpr);
+        this.canvas.height = Math.round(h * dpr);
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        this.seed();
+        while (this.bubbles.length < this.targetCount()) this.bubbles.push(this.spawn(true));
+        this.draw();
         this.kick();
       }
 
-      seed() {
-        const target = Math.round(18 + this.energy * 30);
-        while (this.bubbles.length < target) this.bubbles.push(this.spawn(true));
-        this.bubbles.length = target;
+      targetCount() {
+        return Math.round(18 + this.energy * 30 + this.flow * 14);
       }
 
       spawn(anywhere) {
         const r = 1.5 + Math.random() * Math.random() * 9;
         return {
-          x: Math.random() * (this.w || 300),
-          y: anywhere ? Math.random() * (this.h || 160) : (this.h || 160) + r + Math.random() * 20,
+          x: Math.random() * this.w,
+          y: anywhere ? Math.random() * this.h : this.h + r + Math.random() * 40,
+          vx: 0,
+          vy: 0,
           r,
-          speed: 0.18 + Math.random() * 0.5,
+          speed: 11 + Math.random() * 30, // px/s
           wobble: Math.random() * Math.PI * 2,
           drift: 0.4 + Math.random() * 0.9,
           hueJitter: (Math.random() - 0.5) * 16
@@ -2325,71 +2643,180 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         const r = this.known ? rem : 100;
         this.targetHue = this.known ? toneHue(r) : 215;
         this.energy = this.known ? 0.15 + (1 - r / 100) * 0.85 : 0.1;
-        this.seed();
         this.kick();
+      }
+
+      setActivity(busy, quietMs, ttlMs) {
+        this.busy = busy;
+        this.lastOutputAt = Date.now() - quietMs;
+        this.expiresAt = Date.now() + ttlMs;
+        this.kick();
+      }
+
+      /** How hard to pull: strong right after output, gentle while the agent thinks or waits on a tool. */
+      targetFlow() {
+        const now = Date.now();
+        if (!this.busy || now > this.expiresAt) return 0;
+        const quiet = Math.max(0, now - this.lastOutputAt) / 1000;
+        return 0.15 + 0.2 * Math.exp(-quiet / 60) + 0.65 * Math.exp(-quiet / 10);
       }
 
       kick() {
         if (!this.ctx) return;
-        const shouldRun = this.visible && !document.hidden && !reduceMotion.matches;
-        if (!shouldRun) {
+        if (!this.visible || document.hidden || reduceMotion.matches) {
           cancelAnimationFrame(this.frame);
           this.frame = 0;
+          this.lastTick = 0;
           this.hue = this.targetHue;
-          this.draw(false);
+          this.flow = 0;
+          this.gulp = 0;
+          this.draw();
           return;
         }
-        if (!this.frame) this.frame = requestAnimationFrame(() => this.tick());
+        if (!this.frame) this.frame = requestAnimationFrame((now) => this.tick(now));
       }
 
-      tick() {
+      tick(now) {
         this.frame = 0;
-        this.hue += (this.targetHue - this.hue) * 0.06;
-        this.draw(true);
+        const dt = this.lastTick ? Math.min(0.05, (now - this.lastTick) / 1000) : 1 / 60;
+        this.lastTick = now;
+        const target = this.targetFlow();
+        this.flow += (target - this.flow) * (1 - Math.exp(-dt / (target > this.flow ? 0.35 : 0.8)));
+        this.hue += (this.targetHue - this.hue) * (1 - Math.exp(-dt * 4));
+        this.gulp *= Math.exp(-dt * 3.5);
+        if (this.w) {
+          this.move(dt);
+          this.draw();
+        }
         this.kick();
       }
 
-      draw(moving) {
-        const { ctx, w, h } = this;
+      move(dt) {
+        const { w, h, flow } = this;
+        const pace = 0.6 + this.energy * 1.6;
+        const follow = 1 - Math.exp(-dt * 5);
+        const count = this.targetCount();
+        let spare = count - this.bubbles.length; // below zero: let some leave without a replacement
+        const next = [];
+        for (const b of this.bubbles) {
+          b.wobble += 1.8 * b.drift * dt;
+          const up = b.speed * pace * (0.6 + b.r / 10);
+          const dx = w / 2 - b.x;
+          const dy = -4 - b.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const near = 1 - clamp01(dist / Math.hypot(w / 2, h));
+          // Rise first, then funnel in: the sideways pull grows with closeness.
+          const pull = (55 + b.speed + 330 * near * near) * flow;
+          const aim = 0.25 + 0.75 * near;
+          b.vx += (lerp(Math.sin(b.wobble) * 15 * b.drift, (dx / dist) * pull * aim * 1.6, flow) - b.vx) * follow;
+          b.vy += (-up - pull * Math.max(0.35, -dy / dist) - b.vy) * follow;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+
+          const swallowed = flow > 0.05 && dist < 14;
+          if (swallowed) this.gulp = Math.min(1, this.gulp + 0.05 + b.r * 0.025);
+          if (!swallowed && b.y > -b.r * 2) next.push(b);
+          else if (spare < 0) spare++;
+          else next.push(this.spawn(false));
+        }
+        if (spare > 0) next.push(this.spawn(false));
+        this.bubbles = next;
+      }
+
+      draw() {
+        const { ctx, w, h, flow } = this;
         if (!w || !h) return;
         ctx.clearRect(0, 0, w, h);
         const sat = this.known ? 85 : 25;
+        const tone = (light, alpha, jitter = 0) =>
+          'hsla(' + (this.hue + jitter).toFixed(1) + ',' + sat + '%,' + light + '%,' + alpha.toFixed(3) + ')';
 
-        // Tone pooled at the bottom of the card.
         const pool = ctx.createLinearGradient(0, h, 0, h * 0.25);
-        pool.addColorStop(0, 'hsla(' + this.hue + ',' + sat + '%,50%,0.22)');
-        pool.addColorStop(1, 'hsla(' + this.hue + ',' + sat + '%,50%,0)');
+        pool.addColorStop(0, tone(50, 0.22));
+        pool.addColorStop(1, tone(50, 0));
         ctx.fillStyle = pool;
         ctx.fillRect(0, 0, w, h);
 
-        const pace = 0.6 + this.energy * 1.6;
-        for (let i = 0; i < this.bubbles.length; i++) {
-          const b = this.bubbles[i];
-          if (moving) {
-            b.y -= b.speed * pace * (0.6 + b.r / 10);
-            b.wobble += 0.03 * b.drift;
-            b.x += Math.sin(b.wobble) * 0.25 * b.drift;
-            if (b.y < -b.r * 2) this.bubbles[i] = this.spawn(false);
-          }
-          // Fade out toward the top so the tabs stay clean.
-          const fade = Math.max(0, Math.min(1, b.y / h)) ** 0.8;
-          if (fade <= 0.02) continue;
-          const hue = this.hue + b.hueJitter;
-          ctx.beginPath();
-          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-          ctx.fillStyle = 'hsla(' + hue + ',' + sat + '%,60%,' + 0.1 * fade + ')';
+        if (flow > 0.01) {
+          const reach = Math.min(w * 0.5, h * 0.75) * (0.8 + this.gulp * 0.2);
+          const glow = ctx.createRadialGradient(w / 2, 0, 0, w / 2, 0, reach);
+          const strength = flow * (0.22 + this.gulp * 0.28);
+          glow.addColorStop(0, tone(66, strength));
+          glow.addColorStop(0.4, tone(58, strength * 0.35));
+          glow.addColorStop(1, tone(50, 0));
+          ctx.fillStyle = glow;
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        ctx.lineWidth = 1;
+        for (const b of this.bubbles) {
+          const dist = Math.hypot(w / 2 - b.x, b.y + 4);
+          const shrink = lerp(1, clamp01(dist / (h * 0.4)) * 0.8 + 0.2, Math.min(1, flow * 1.5));
+          const r = b.r * shrink;
+          const alpha = lerp(clamp01(b.y / h) ** 0.8, 0.9, flow);
+          if (alpha <= 0.02) continue;
+          const speed = Math.hypot(b.vx, b.vy);
+          const k = clamp01((speed - 45) / 260) * Math.min(1, flow * 2); // 0 = round, 1 = long drop
+
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.rotate(k > 0 ? Math.atan2(b.vy, b.vx) : 0);
+          this.dropPath(r * (1 - k * 0.25), r * (1 + k * 3.2), k);
+          ctx.fillStyle = tone(62, lerp(0.1, 0.2, flow) * alpha, b.hueJitter);
           ctx.fill();
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = 'hsla(' + hue + ',' + sat + '%,72%,' + 0.55 * fade + ')';
+          ctx.strokeStyle = tone(74, 0.55 * alpha, b.hueJitter);
           ctx.stroke();
-          if (b.r > 3) {
+          ctx.restore();
+          if (r > 3) {
             ctx.beginPath();
-            ctx.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.22, 0, Math.PI * 2);
-            ctx.fillStyle = 'hsla(0,0%,100%,' + 0.5 * fade + ')';
+            ctx.arc(b.x - r * 0.35, b.y - r * 0.35, r * 0.22, 0, Math.PI * 2);
+            ctx.fillStyle = 'hsla(0,0%,100%,' + (0.5 * alpha * (1 - k)).toFixed(3) + ')';
             ctx.fill();
           }
         }
       }
+
+      /** Heading along +x: a circle at k = 0 that draws out into a teardrop with a tail as k → 1. */
+      dropPath(r, tail, k) {
+        const { ctx } = this;
+        const c = 0.5523;
+        const pinch = r * c * (1 - k);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
+        ctx.bezierCurveTo(-tail * c, r, -tail, pinch, -tail, 0);
+        ctx.bezierCurveTo(-tail, -pinch, -tail * c, -r, 0, -r);
+        ctx.closePath();
+      }
+    }
+
+    let activityAt = Date.now(); // when state.activity arrived
+
+    /** The one place that decides whether an agent is working. */
+    function providerActivity(provider) {
+      const a = state.activity?.[provider];
+      const age = Date.now() - activityAt;
+      return { busy: Boolean(a?.busy), quietMs: (a?.quietMs || 0) + age, ttlMs: ACTIVITY_TTL_MS - age };
+    }
+
+    function applyActivity() {
+      ['openai', 'gemini', 'claude'].forEach((p) => {
+        const { busy, quietMs, ttlMs } = providerActivity(p);
+        fireCanvases[p]?.setActivity(busy, quietMs, ttlMs);
+        document.getElementById('reactor-' + p)?.setAttribute('data-busy', String(busy));
+        document.getElementById('switch-tab-' + p)?.setAttribute('data-busy', String(busy));
+        companionEngine?.setBusy(p, busy);
+      });
+    }
+
+    /** Writes HTML only when it differs, so unchanged parts keep their DOM, animations, focus and hover. */
+    function setHtml(el, html) {
+      if (!el || el.renderedHtml === html) return;
+      el.renderedHtml = html;
+      el.innerHTML = html;
+    }
+
+    function setText(el, text) {
+      if (el && el.textContent !== text) el.textContent = text;
     }
 
     let fireCanvases = {};
@@ -2399,13 +2826,59 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         fireCanvases[p] = new BubbleField('canvas-fire-' + p);
       });
       initReactorTabs();
+      initProviderSwitcher();
     }
 
-    // Selected window per provider, remembered across reloads of the view.
+    // Selected window per provider + active sidebar provider tab, remembered across reloads.
     const savedView = (vscode.getState && vscode.getState()) || {};
     const reactorTab = Object.assign({ openai: 'session', gemini: 'session', claude: 'session' }, savedView.reactorTab || {});
+    let activeProviderTab = ['openai', 'gemini', 'claude'].includes(savedView.activeProviderTab) ? savedView.activeProviderTab : 'openai';
     function saveView() {
-      try { vscode.setState && vscode.setState({ ...((vscode.getState && vscode.getState()) || {}), reactorTab }); } catch {}
+      try { vscode.setState && vscode.setState({ ...((vscode.getState && vscode.getState()) || {}), reactorTab, activeProviderTab }); } catch {}
+    }
+
+    function selectProviderTab(provider, focus) {
+      if (!['openai', 'gemini', 'claude'].includes(provider)) return;
+      activeProviderTab = provider;
+      saveView();
+      applyProviderTab();
+      if (focus) document.getElementById('switch-tab-' + provider)?.focus();
+    }
+
+    function applyProviderTab() {
+      ['openai', 'gemini', 'claude'].forEach((p) => {
+        const isCurrent = p === activeProviderTab;
+        const btn = document.getElementById('switch-tab-' + p);
+        const col = document.getElementById('col-' + p);
+        if (btn) btn.setAttribute('aria-selected', String(isCurrent));
+        if (col) col.classList.toggle('is-active-tab', isCurrent);
+      });
+    }
+
+    function initProviderSwitcher() {
+      const order = ['openai', 'gemini', 'claude'];
+      order.forEach((p) => {
+        const btn = document.getElementById('switch-tab-' + p);
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+          synth.playVenomClick();
+          selectProviderTab(p, false);
+        });
+        btn.addEventListener('keydown', (e) => {
+          const i = order.indexOf(p);
+          let next = null;
+          if (e.key === 'ArrowRight') next = order[(i + 1) % order.length];
+          else if (e.key === 'ArrowLeft') next = order[(i + order.length - 1) % order.length];
+          else if (e.key === 'Home') next = order[0];
+          else if (e.key === 'End') next = order[order.length - 1];
+          if (next) {
+            e.preventDefault();
+            synth.playVenomClick();
+            selectProviderTab(next, true);
+          }
+        });
+      });
+      applyProviderTab();
     }
 
     function selectReactorTab(provider, win, focus) {
@@ -2451,32 +2924,32 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       if (!list) return;
       const rep = (state.skills || {})[provider];
       const sessions = rep ? rep.sessions : [];
-      const working = sessions.filter((s) => s.busy).length;
+      const working = Math.max(sessions.filter((s) => s.busy).length, (rep && rep.busySessions) || 0);
 
       if (statusEl) {
         const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
         statusEl.dataset.live = String(working > 0);
-        statusEl.innerHTML = !rep
+        setHtml(statusEl, !rep
           ? 'Checking…'
           : working > 0
           ? '<span class="live-dot" aria-hidden="true"></span>' + plural(working, 'session') + ' working'
           : rep.openSessions > 0
           ? plural(rep.openSessions, 'session') + ' open'
-          : 'No open sessions';
+          : 'No open sessions');
       }
 
-      if (!rep) { list.innerHTML = ''; return; }
+      if (!rep) { setHtml(list, ''); return; }
       if (sessions.length === 0) {
         const detail = rep.note
           ? rep.note
           : rep.lastUsed
           ? 'Last used: ' + rep.lastUsed.name + ' · ' + timeAgo(rep.lastUsed.at)
           : 'Skills appear here the moment the agent loads one.';
-        list.innerHTML = '<li class="skills-empty">No skills active right now<small>' + esc(detail) + '</small></li>';
+        setHtml(list, '<li class="skills-empty">No skills active right now<small>' + esc(detail) + '</small></li>');
         return;
       }
 
-      list.innerHTML = sessions
+      setHtml(list, sessions
         .map((s) => {
           const rows = s.skills
             .map((k) => {
@@ -2494,7 +2967,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
             '<span class="skill-session-state' + (s.busy ? ' busy' : '') + '">' + (s.busy ? 'Working' : 'Idle') + '</span></div>' +
             '<ul class="skill-rows">' + rows + '</ul></li>';
         })
-        .join('');
+        .join(''));
     }
 
     // Keep "Loaded 3m ago" honest between updates.
@@ -2506,15 +2979,20 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         btnRestartHost.style.display = state.isDevelopment ? 'inline-flex' : 'none';
       }
 
-      renderGlobalPresets();
       renderProviderColumn('openai');
       renderProviderColumn('gemini');
       renderProviderColumn('claude');
+      applyProviderTab();
 
       const manageModal = document.getElementById('manage-modal');
       if (manageModal && manageModal.classList.contains('open')) {
         renderManageProfiles();
       }
+
+      if (companionEngine) {
+        companionEngine.update(state);
+      }
+      applyActivity();
     }
 
     function renderGlobalPresets() {
@@ -2568,7 +3046,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
           tab.tabIndex = selected ? 0 : -1;
         }
         if (pct) {
-          pct.textContent = m ? m.remainingPercent + '%' : '—';
+          setText(pct, m ? m.remainingPercent + '%' : '—');
           pct.style.setProperty('--tab-tone', m ? 'hsl(' + toneHue(m.remainingPercent) + ' 80% 66%)' : 'var(--text-muted)');
         }
       });
@@ -2587,27 +3065,31 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         const rem = m.remainingPercent;
         reactor?.style.setProperty('--tone-h', toneHue(rem).toFixed(1));
         reactor?.setAttribute('data-state', 'known');
-        if (pctEl) pctEl.innerHTML = rem + '<small>%</small>';
-        if (stateEl) stateEl.textContent = toneLabel(rem);
-        if (usedEl) usedEl.textContent = m.usedPercent + '% of ' + windowName + ' limit used';
+        if (pctEl) setHtml(pctEl, rem + '<small>%</small>');
+        setText(stateEl, toneLabel(rem));
+        setText(usedEl, m.usedPercent + '% of ' + windowName + ' limit used');
         if (barEl) barEl.style.setProperty('--fill', String(Math.max(0, Math.min(100, rem)) / 100));
-        if (resetEl) resetEl.textContent = m.resetLabel || 'Live';
+        setText(resetEl, m.resetLabel || 'Live');
       } else {
         reactor?.style.setProperty('--tone-h', '215');
         reactor?.setAttribute('data-state', 'unknown');
-        if (pctEl) pctEl.textContent = '—';
-        if (stateEl) stateEl.textContent = active ? 'No usage data' : 'Not signed in';
-        if (usedEl) usedEl.textContent = active ? 'This window is not reported yet' : '';
+        setHtml(pctEl, '—');
+        setText(stateEl, active ? 'No usage data' : 'Not signed in');
+        setText(usedEl, active ? 'This window is not reported yet' : '');
         if (barEl) barEl.style.setProperty('--fill', '0');
-        if (resetEl) resetEl.textContent = 'Not available';
+        setText(resetEl, 'Not available');
       }
       if (freshEl) {
         const q = active && active.quota;
-        freshEl.textContent = live && q.updatedAt ? (q.stale ? 'Last known · ' : 'Updated ') + timeAgo(q.updatedAt) : '';
+        setText(freshEl, live && q.updatedAt ? (q.stale ? 'Last known · ' : 'Updated ') + timeAgo(q.updatedAt) : '');
         freshEl.classList.toggle('stale', Boolean(live && q.stale));
         freshEl.title = live && q.stale ? 'Could not refresh; showing the most recent reading' : '';
       }
-      if (fireCanvases[provider]) fireCanvases[provider].setQuota(m ? m.remainingPercent : null);
+      if (fireCanvases[provider]) {
+        fireCanvases[provider].setQuota(m ? m.remainingPercent : null);
+      }
+      const switchPct = document.getElementById('switch-pct-' + provider);
+      setText(switchPct, m ? m.remainingPercent + '%' : '—');
 
       const planBadgeEl = $('plan-badge');
       const extraInfoEl = $('extra-info');
@@ -2618,22 +3100,22 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
       const sourceEl = $('source');
 
       if (active && active.quota) {
-        if (planBadgeEl) planBadgeEl.textContent = active.quota.planName || active.tier || '—';
+        setText(planBadgeEl, active.quota.planName || active.tier || '—');
         // Freshness already shows inside the quota card; keep this strip for extra detail.
         const extra = active.quota.extraUsageInfo || '';
-        if (extraInfoEl) extraInfoEl.textContent = live && /^Updated /.test(extra) ? active.email : extra;
-        if (emailEl) { emailEl.textContent = active.email; emailEl.title = active.email; }
-        if (tierEl) tierEl.textContent = active.quota.planName || active.tier || '—';
-        if (sourceEl) sourceEl.textContent = live ? (active.quota.stale ? 'Last known' : 'Live') : 'Not available';
-        if (badgeTextEl) badgeTextEl.textContent = 'SIGNED IN';
+        setText(extraInfoEl, live && /^Updated /.test(extra) ? active.email : extra);
+        if (emailEl) { setText(emailEl, active.email); emailEl.title = active.email; }
+        setText(tierEl, active.quota.planName || active.tier || '—');
+        setText(sourceEl, live ? (active.quota.stale ? 'Last known' : 'Live') : 'Not available');
+        setText(badgeTextEl, 'SIGNED IN');
         if (beaconEl) beaconEl.className = 'status-beacon';
       } else {
-        if (planBadgeEl) planBadgeEl.textContent = 'NO ACCOUNT';
-        if (extraInfoEl) extraInfoEl.textContent = 'Not signed in';
-        if (emailEl) emailEl.textContent = '—';
-        if (tierEl) tierEl.textContent = '—';
-        if (sourceEl) sourceEl.textContent = '—';
-        if (badgeTextEl) badgeTextEl.textContent = 'SIGNED OUT';
+        setText(planBadgeEl, 'NO ACCOUNT');
+        setText(extraInfoEl, 'Not signed in');
+        setText(emailEl, '—');
+        setText(tierEl, '—');
+        setText(sourceEl, '—');
+        setText(badgeTextEl, 'SIGNED OUT');
         if (beaconEl) beaconEl.className = 'status-beacon warning';
       }
 
@@ -2654,6 +3136,17 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
 
       const listContainer = document.getElementById(\`list-\${provider}\`);
       if (!listContainer) return;
+      // Rebuild the account list only when something it prints changed.
+      const signature = JSON.stringify([
+        state.pendingLogin?.provider === provider,
+        allProfiles.map((p) => [
+          p.id, p.name, p.email, p.tier, p.isActive, p.hasLogin, p.quota?.source, p.quota?.planName,
+          [p.quota?.sessionLimit, p.quota?.weeklyLimit].map((l) => l && [l.remainingPercent, l.available]),
+          p.quota?.updatedAt ? timeAgo(p.quota.updatedAt) : ''
+        ])
+      ]);
+      if (listContainer.dataset.signature === signature) return;
+      listContainer.dataset.signature = signature;
       listContainer.innerHTML = '';
 
       if (state.pendingLogin && state.pendingLogin.provider === provider) {
@@ -2739,6 +3232,7 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
               return;
             }
 
+            delete listContainer.dataset.signature; // the next update resets this button
             switchBtn.innerHTML = '<span class="status-beacon" style="display:inline-block; margin-right:4px;"></span>Activating...';
             switchBtn.style.opacity = '0.7';
             switchBtn.style.pointerEvents = 'none';
@@ -2815,6 +3309,12 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
 
       const container = document.getElementById('manage-profiles-list');
       if (!container) return;
+      const signature = JSON.stringify([
+        currentManageTab,
+        state.profiles.map((p) => [p.id, p.name, p.email, p.tier, p.isActive, p.hasLogin, p.loginSavedAt, p.quota?.planName])
+      ]);
+      if (!highlightProfileId && container.dataset.signature === signature) return;
+      container.dataset.signature = signature;
       container.innerHTML = '';
 
       const filtered = currentManageTab === 'all'
@@ -3049,10 +3549,18 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
 
       if (msg.type === 'telemetryUpdate') {
         state = msg.payload;
+        activityAt = Date.now();
         renderApp();
+      } else if (msg.type === 'activityUpdate') {
+        state.activity = msg.payload;
+        activityAt = Date.now();
+        applyActivity();
       } else if (msg.type === 'switchSuccess') {
         synth.playSwitchChime();
+        companionEngine?.handleEvent({ kind: 'celebrate' });
         showToast(msg.payload.message, '✨');
+      } else if (msg.type === 'companionEvent') {
+        companionEngine?.handleEvent(msg.payload);
       } else if (msg.type === 'openManageProfiles') {
         openManageModal(msg.payload?.provider || 'all', msg.payload?.profileId);
       } else if (msg.type === 'scanSuccess') {
@@ -3106,11 +3614,18 @@ export function getWebviewContent(stateJson: string, isStandalone: boolean = fal
         showToast('Kafgir: Discovered active system accounts!', '🔍');
       } else if (msg.type === 'restartExtensionHost') {
         showToast('Extension Host reloaded successfully!', '⚡');
+      } else if (msg.type === 'cycleCompanion') {
+        showToast('Open Kafgir Stage in the bottom panel to cycle companions.', '✦');
+      } else if (msg.type === 'pickCompanion') {
+        showToast('In VS Code: opens the 13-companion picker & display mode menu.', '👾');
       }
     }
 
+${COMPANION_SCRIPT}
+
     window.addEventListener('DOMContentLoaded', () => {
       initCanvases();
+      companionEngine = new CompanionEngine();
       renderApp();
       vscode.postMessage({ type: 'ready' });
     });

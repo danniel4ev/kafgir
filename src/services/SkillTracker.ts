@@ -7,11 +7,16 @@ import { run } from './auth/fsUtil';
 import { claudeAdapter } from './auth/adapters';
 
 /** How often open sessions are checked. Only changed files are re-read. */
-const POLL_MS = 3000;
+const POLL_MS = 1000;
 /** Codex and AntiGravity have no session registry: a session counts as open while its log keeps changing. */
 const OPEN_FOR_MS = 30 * 60_000;
-/** …and as working while it changed this recently. */
-const BUSY_FOR_MS = 90_000;
+/** …and, when its log can't tell whether a turn is open, as working while it changed this recently. */
+const BUSY_FOR_MS = 20_000;
+/** An open turn that has written nothing for this long was abandoned (tool killed, crash, waiting on you). */
+const TURN_QUIET_MS = 5 * 60_000;
+/** Resumed Codex threads keep appending to the file from the day they started, so older days are checked too. */
+const CODEX_DAYS = 60;
+const CODEX_OLD_SCAN_MS = 15_000;
 /** History this old is still read so the empty state can say what was used last. */
 const LOOKBACK_MS = 24 * 3_600_000;
 
@@ -28,7 +33,7 @@ interface LogState {
   rest: string;
   loads: Map<string, Load>;
   lastPromptAt: number;
-  /** Codex: a turn has started and not finished yet. */
+  /** A turn has started and not finished yet. */
   turnOpen: boolean;
   label?: string;
 }
@@ -48,7 +53,8 @@ export class SkillTracker {
   private timer?: NodeJS.Timeout;
   private running?: Promise<void>;
   private logs = new Map<string, LogState & { size: number; mtime: number }>();
-  private agy = new Map<string, { mtime: number; loads: Map<string, Load> }>();
+  private agy = new Map<string, { mtime: number; loads: Map<string, Load>; turnOpen?: boolean }>();
+  private codexOlder: { at: number; files: string[] } = { at: 0, files: [] };
   private codexNames?: { mtime: number; names: Map<string, string> };
 
   constructor(private accountManager: AccountManager) {}
@@ -88,13 +94,17 @@ export class SkillTracker {
       const info = readJsonFile(path.join(registry, f));
       if (!info?.sessionId || !isAlive(info.pid)) continue;
       const transcript = findClaudeTranscript(configDir, info.sessionId, info.cwd);
-      if (!transcript) continue;
-      seen.add(transcript);
-      const log = await this.readLog(transcript, parseClaudeLine);
-      if (!log) continue;
-      const busy = info.status === 'busy';
+      if (transcript) seen.add(transcript);
+      // A session that has only just started has no transcript yet, but can already be working.
+      const read = transcript ? await this.readLog(transcript, parseClaudeLine) : undefined;
+      const log = read ?? { ...newLog(), mtime: 0 };
+      const wroteAt = Math.max(log.mtime, info.statusUpdatedAt || 0);
+      const busy =
+        typeof info.status === 'string'
+          ? info.status === 'busy'
+          : log.turnOpen && Date.now() - wroteAt < TURN_QUIET_MS; // older versions don't record a status
       sessions.push(
-        toSession(info.sessionId, folderName(info.cwd) || info.name || 'Claude session', busy, log, info.updatedAt || 0)
+        toSession(info.sessionId, folderName(info.cwd) || info.name || 'Claude session', busy, log, wroteAt || info.updatedAt || 0)
       );
     }
     this.forgetLogs('claude:', seen);
@@ -115,9 +125,16 @@ export class SkillTracker {
     if (!fs.existsSync(root)) return finish([], undefined, 'No Codex sessions on this machine');
 
     const now = Date.now();
-    const files = recentDayDirs(root, 2)
-      .flatMap((d) => listFiles(d, (f) => f.endsWith('.jsonl')))
-      .filter((f) => now - f.mtime < LOOKBACK_MS);
+    const isLog = (f: string) => f.endsWith('.jsonl');
+    const days = recentDayDirs(root, CODEX_DAYS);
+    if (now - this.codexOlder.at >= CODEX_OLD_SCAN_MS) {
+      const older = days.slice(2).flatMap((d) => listFiles(d, isLog));
+      this.codexOlder = { at: now, files: older.filter((f) => now - f.mtime < LOOKBACK_MS).map((f) => f.file) };
+    }
+    const files = [
+      ...days.slice(0, 2).flatMap((d) => listFiles(d, isLog)),
+      ...this.codexOlder.files.map((file) => ({ file, mtime: safeMtime(file) }))
+    ].filter((f) => now - f.mtime < LOOKBACK_MS);
     const names = this.codexThreadNames(home);
     const sessions: LiveSession[] = [];
     const seen = new Set<string>();
@@ -130,7 +147,7 @@ export class SkillTracker {
       for (const l of log.loads.values()) if (!lastUsed || l.at > lastUsed.at) lastUsed = { name: l.name, at: l.at };
       if (now - mtime > OPEN_FOR_MS) continue;
       const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(file)?.[1] ?? path.basename(file);
-      const busy = log.turnOpen && now - mtime < 10 * 60_000;
+      const busy = log.turnOpen && now - mtime < TURN_QUIET_MS;
       sessions.push(toSession(id, names.get(id) || log.label || 'Codex session', busy, log, mtime));
     }
     this.forgetLogs('codex:', seen);
@@ -161,7 +178,11 @@ export class SkillTracker {
       .map((f) => ({ file: f.file, mtime: Math.max(f.mtime, safeMtime(`${f.file}-wal`)) }))
       .filter((f) => now - f.mtime < LOOKBACK_MS);
     if (files.length === 0) return finish([], undefined);
-    if (!(await hasSqlite())) return finish([], undefined, 'Install sqlite3 to see AntiGravity skills');
+    const busyOnlyCount = files.filter((f) => now - f.mtime < BUSY_FOR_MS).length;
+    if (!(await hasSqlite())) {
+      const openCount = files.filter((f) => now - f.mtime <= OPEN_FOR_MS).length;
+      return { sessions: [], openSessions: openCount, busySessions: busyOnlyCount, activeAt: Math.max(...files.map((f) => f.mtime)), note: 'Install sqlite3 to see AntiGravity skills' };
+    }
 
     const sessions: LiveSession[] = [];
     const seen = new Set<string>();
@@ -170,12 +191,13 @@ export class SkillTracker {
       seen.add(file);
       let entry = this.agy.get(file);
       if (!entry || entry.mtime !== mtime) {
-        entry = { mtime, loads: await agySkillLoads(file, mtime) };
+        entry = { mtime, ...(await readAgyConversation(file, mtime)) };
         this.agy.set(file, entry);
       }
       for (const l of entry.loads.values()) if (!lastUsed || l.at > lastUsed.at) lastUsed = { name: l.name, at: l.at };
       if (now - mtime > OPEN_FOR_MS) continue;
-      const busy = now - mtime < BUSY_FOR_MS;
+      const busy =
+        entry.turnOpen === undefined ? now - mtime < BUSY_FOR_MS : entry.turnOpen && now - mtime < TURN_QUIET_MS;
       const log: LogState = { ...newLog(), loads: entry.loads };
       const id = path.basename(file, '.db');
       sessions.push(toSession(id, `Chat ${id.slice(0, 4)}`, busy, log, mtime));
@@ -187,7 +209,7 @@ export class SkillTracker {
   // ───────────────────────── incremental log reading ─────────────────────────
 
   /** Reads only what was appended since last time and feeds complete lines to `parse`. */
-  private async readLog(file: string, parse: (line: string, s: LogState) => void): Promise<LogState | undefined> {
+  private async readLog(file: string, parse: (line: string, s: LogState) => void): Promise<(LogState & { mtime: number }) | undefined> {
     const key = `${parse === parseClaudeLine ? 'claude' : 'codex'}:${file}`;
     let st: fs.Stats;
     try {
@@ -232,13 +254,15 @@ const SKILL_BASE = /Base directory for this skill:\s*(\S+)/;
 
 function parseClaudeLine(line: string, s: LogState): void {
   // Cheap prefilter: transcripts are large and most lines are irrelevant.
-  if (!line.includes('"type":"user"') && !line.includes('"name":"Skill"')) return;
+  const endsTurn = line.includes('"stop_reason":"end_turn"');
+  if (!endsTurn && !line.includes('"type":"user"') && !line.includes('"name":"Skill"')) return;
   const e = safeParse(line);
   if (!e || e.isSidechain) return;
   const at = Date.parse(e.timestamp) || 0;
   const content = e.message?.content;
 
   if (e.type === 'assistant' && Array.isArray(content)) {
+    if (e.message.stop_reason === 'end_turn') s.turnOpen = false;
     for (const c of content) {
       if (c?.type === 'tool_use' && c.name === 'Skill' && typeof c.input?.skill === 'string') {
         addLoad(s, c.input.skill.split(':').pop(), at, c.input.skill.includes(':') ? 'plugin' : 'user');
@@ -259,7 +283,16 @@ function parseClaudeLine(line: string, s: LogState): void {
     return;
   }
   const isToolResult = Array.isArray(content) && content.some((c: any) => c?.type === 'tool_result');
-  if (!e.isMeta && !isToolResult && text.trim()) s.lastPromptAt = at;
+  if (text.startsWith('[Request interrupted by user')) {
+    s.turnOpen = false;
+    return;
+  }
+  if (isToolResult) s.turnOpen = true;
+  else if (!e.isMeta && text.trim()) {
+    s.lastPromptAt = at;
+    // Local slash commands are logged as prompts but don't start a turn.
+    if (!/^<(local-)?command-/.test(text)) s.turnOpen = true;
+  }
 }
 
 // ───────────────────────── Codex log parsing ─────────────────────────
@@ -319,25 +352,75 @@ async function hasSqlite(): Promise<boolean> {
 
 /** Step type AntiGravity uses for a finished `view_file` call. */
 const AGY_VIEW_FILE_STEP = 8;
+/** The agent's own message. It carries tool calls while the turn goes on, and none when it ends. */
+const AGY_RESPONSE_STEP = 15;
+const AGY_ERROR_STEP = 17;
+const AGY_CANCELED = 6;
 
-async function agySkillLoads(file: string, mtime: number): Promise<Map<string, Load>> {
+/** Skills loaded in a conversation, and whether its latest step leaves a turn open (undefined: can't tell). */
+async function readAgyConversation(file: string, mtime: number): Promise<{ loads: Map<string, Load>; turnOpen?: boolean }> {
   const out = new Map<string, Load>();
   const sql =
     `select hex(substr(step_payload, 1, 1024)) from steps ` +
-    `where step_type = ${AGY_VIEW_FILE_STEP} and instr(substr(step_payload, 1, 1024), 'SKILL.md') > 0;`;
+    `where step_type = ${AGY_VIEW_FILE_STEP} and instr(substr(step_payload, 1, 1024), 'SKILL.md') > 0; ` +
+    `select 'last', step_type, status, hex(case when step_type = ${AGY_RESPONSE_STEP} then step_payload end) ` +
+    `from steps order by idx desc limit 1;`;
   const base = `file:${file.replace(/\?/g, '%3f').replace(/#/g, '%23')}`;
   // Read-only sees writes still in the WAL; immutable is the fallback when the file can't be opened that way.
   let r = await run('sqlite3', [`${base}?mode=ro`, sql], undefined, 8000);
   if (r.code !== 0) r = await run('sqlite3', [`${base}?immutable=1`, sql], undefined, 8000);
-  if (r.code !== 0) return out;
+  if (r.code !== 0) return { loads: out };
+  let turnOpen: boolean | undefined;
   const s: LogState = { ...newLog(), loads: out };
   for (const hex of r.stdout.split('\n')) {
     if (!hex.trim()) continue;
+    if (hex.startsWith('last|')) {
+      const [, type, status, payload] = hex.trim().split('|');
+      turnOpen = agyTurnOpen(Number(type), Number(status), Buffer.from(payload ?? '', 'hex'));
+      continue;
+    }
     const buf = Buffer.from(hex.trim(), 'hex');
     const m = /"AbsolutePath":"([^"]*\/([^/"]+)\/SKILL\.md)"/.exec(buf.toString('latin1'));
     if (m) addLoad(s, m[2], agyStepTime(buf) ?? mtime, originOf(m[1]));
   }
-  return out;
+  return { loads: out, turnOpen };
+}
+
+function agyTurnOpen(type: number, status: number, payload: Buffer): boolean | undefined {
+  if (type === AGY_ERROR_STEP || status === AGY_CANCELED) return false;
+  if (type !== AGY_RESPONSE_STEP) return true; // a prompt or a tool result: the agent goes next
+  const response = protoField(payload, 20);
+  return response ? protoField(response, 7) !== undefined : undefined; // field 7: tool calls
+}
+
+/** First length-delimited field `want` of a protobuf message, or undefined. */
+export function protoField(buf: Buffer, want: number): Buffer | undefined {
+  let i = 0;
+  const varint = (): number => {
+    let v = 0;
+    let mul = 1;
+    while (i < buf.length) {
+      const b = buf[i++];
+      v += (b & 0x7f) * mul;
+      mul *= 128;
+      if (!(b & 0x80)) return v;
+    }
+    return NaN;
+  };
+  while (i < buf.length) {
+    const key = varint();
+    const wire = key % 8;
+    if (wire === 0) varint();
+    else if (wire === 1) i += 8;
+    else if (wire === 5) i += 4;
+    else if (wire === 2) {
+      const len = varint();
+      if (!(i + len <= buf.length)) return undefined;
+      if (Math.floor(key / 8) === want) return buf.subarray(i, i + len);
+      i += len;
+    } else return undefined;
+  }
+  return undefined;
 }
 
 /** Reads the step's creation time (first timestamp field) from the protobuf header. */
@@ -385,8 +468,18 @@ function toSession(id: string, label: string, busy: boolean, log: LogState, last
 }
 
 function finish(sessions: LiveSession[], lastUsed: SkillReport['lastUsed'], note?: string): SkillReport {
-  sessions.sort((a, b) => Number(b.busy) - Number(a.busy) || b.lastActivity - a.lastActivity);
-  return { sessions: sessions.filter((s) => s.skills.length > 0), openSessions: sessions.length, lastUsed, note };
+  // Minute steps, so two sessions writing at once don't swap places on every poll.
+  const minute = (s: LiveSession) => Math.floor(s.lastActivity / 60_000);
+  sessions.sort((a, b) => Number(b.busy) - Number(a.busy) || minute(b) - minute(a) || a.id.localeCompare(b.id));
+  const working = sessions.filter((s) => s.busy);
+  return {
+    sessions: sessions.filter((s) => s.skills.length > 0),
+    openSessions: sessions.length,
+    busySessions: working.length,
+    activeAt: working.length ? Math.max(...working.map((s) => s.lastActivity)) : undefined,
+    lastUsed,
+    note
+  };
 }
 
 function originOf(p: string): LiveSkill['origin'] {

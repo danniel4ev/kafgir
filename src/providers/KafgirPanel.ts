@@ -62,6 +62,12 @@ export class KafgirPanel {
       });
     }, null, this._disposables);
 
+    this.accountManager.onDidActivity(
+      (payload) => this.postMessage({ type: 'activityUpdate', payload }),
+      null,
+      this._disposables
+    );
+
     this._panel.webview.onDidReceiveMessage(
       async (data: WebviewMessage) => {
         await this.handleMessage(data);
@@ -74,6 +80,10 @@ export class KafgirPanel {
   private update(): void {
     const state = this.accountManager.getTelemetryState();
     this._panel.webview.html = getWebviewContent(JSON.stringify(state), false);
+  }
+
+  public postMessage(message: { type: string; payload?: unknown }): void {
+    void this._panel.webview.postMessage(message);
   }
 
   private sendTelemetry(): void {

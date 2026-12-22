@@ -7,7 +7,7 @@ if (process.platform !== 'darwin') {
   console.error('These tests fake the macOS keychain tool, so they only run on macOS.');
   process.exit(1);
 }
-const files = ['antigravity', 'claude-codex', 'inactive'].map((n) => path.join(__dirname, `${n}.test.ts`));
+const files = ['antigravity', 'claude-codex', 'inactive', 'companions', 'activity'].map((n) => path.join(__dirname, `${n}.test.ts`));
 const outdir = path.join(__dirname, '..', 'out', 'test');
 esbuild.buildSync({
   entryPoints: files,
