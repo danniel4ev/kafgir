@@ -23,8 +23,17 @@ const file = (s, a) => path.join(dir, encodeURIComponent(s) + '__' + encodeURICo
 const args = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 if (args[0] === '-i') {
-  const m = fs.readFileSync(0, 'utf8').match(/-a "([^"]*)" -s "([^"]*)" -X ([0-9a-f]*)/);
+  const input = fs.readFileSync(0, 'utf8');
+  if (Buffer.byteLength(input) > 4095) {
+    process.stderr.write('security: line too long\\n');
+    process.exit(1);
+  }
+  const m = input.match(/-a "([^"]*)" -s "([^"]*)" -X ([0-9a-f]*)/);
   fs.writeFileSync(file(m[2], m[1]), Buffer.from(m[3], 'hex'));
+  process.exit(0);
+}
+if (args[0] === 'add-generic-password') {
+  fs.writeFileSync(file(opt('-s'), opt('-a')), Buffer.from(opt('-X') || '', 'hex'));
   process.exit(0);
 }
 const hit = fs.readdirSync(dir).find((f) => opt('-a')

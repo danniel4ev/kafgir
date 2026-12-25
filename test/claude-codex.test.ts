@@ -64,6 +64,32 @@ test('claude: switching keeps MCP logins, the keychain overflow pointer and othe
   assert.equal(JSON.parse(fs.readFileSync(file('.claude.json'), 'utf8')).keep, 1);
 });
 
+test('claude: sign-out and switching work when mcpOAuth exceeds security -i 4 KB line limit', async () => {
+  const largeMcp = { mcpOAuth: { big: { accessToken: 'm'.repeat(5500) } } };
+  const writeClaude = (email: string) => {
+    const claudeAiOauth = { accessToken: `at-${email}`, refreshToken: `rt-${email}`, expiresAt: Date.now() + 3_600_000, subscriptionType: 'pro' };
+    claudeStore.set(JSON.stringify({ ...largeMcp, claudeAiOauth }));
+    put(file('.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email } }));
+  };
+  const manager = new AccountManager();
+  writeClaude('a@x.com');
+  await manager.syncAll();
+
+  const start = await (manager as any).startLoginUnlocked('claude', {});
+  assert.equal(start.success, true, start.message);
+  assert.equal(await adapters.claude.readLive(), null);
+  assert.equal(JSON.parse(claudeStore.get()).mcpOAuth.big.accessToken.length, 5500);
+
+  writeClaude('b@x.com');
+  assert.equal((await (manager as any).tryCompleteLogin('claude')).profile.email, 'b@x.com');
+  const aId = manager.getProfiles().find((p) => p.email === 'a@x.com')!.id;
+  const sw = await manager.switchAccount(aId, { restart: false });
+  assert.equal(sw.success, true, sw.message);
+  assert.equal(adapters.claude.identify((await adapters.claude.readLive())!)?.email, 'a@x.com');
+  assert.equal(JSON.parse(claudeStore.get()).mcpOAuth.big.accessToken.length, 5500);
+  manager.dispose();
+});
+
 test('claude: live usage', async () => {
   signInClaude('a@x.com');
   const manager = new AccountManager();

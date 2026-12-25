@@ -127,10 +127,12 @@ test('fingerprint changes when a sign-in is completed with the same tokens', asy
   assert.notEqual(agy.fingerprint(a), agy.fingerprint({ [part]: agyLogin('a@x.com', true) }));
 });
 
-test('refuses a login too long for the keychain tool and keeps the old one', async () => {
+test('writes a login longer than security -i 4 KB line limit without truncation', async () => {
   signInLegacy('old@x.com');
-  await assert.rejects(agy.writeLive({ 'keyring-gemini-antigravity': agyLogin('b@x.com', false, { pad: 'x'.repeat(3000) }) }));
-  assert.equal(await liveEmail(), 'old@x.com');
+  const big = agyLogin('b@x.com', false, { pad: 'x'.repeat(3000) });
+  await agy.writeLive({ 'keyring-gemini-antigravity': big });
+  assert.equal(await liveEmail(), 'b@x.com');
+  assert.equal(kc.get('gemini', LEGACY), big);
 });
 
 test('finds the hub token in the discovery file, or on the command line of older versions', async () => {

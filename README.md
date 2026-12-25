@@ -60,10 +60,25 @@ These are the tools' own formats, not public APIs, so an update to a tool can br
 
 ## Privacy
 
-- Saved logins stay on your computer, in `~/.kafgir/vault`, readable only by your user. They are not encrypted, so treat that folder like a password.
-- Kafgir has no server and no analytics. To read your limits it asks the tools' own services (Anthropic and OpenAI directly, Google through AntiGravity) with your own login.
-- Logs are read on your computer and never uploaded. The panels load nothing from the internet.
-- Live Claude usage is optional. It adds a small script to Claude Code's status line and keeps the one you had working.
+Kafgir has no server and no analytics: nothing is sent to its author. The panels load nothing from the internet.
+
+**What it reads.** The logins of Claude Code, Codex and AntiGravity (tokens, email, name, plan), and the logs those tools keep, for activity, usage and handoffs. Logs are never uploaded.
+
+**What it sends.** Only your access token and, for Codex, your account ID, to ask how much of your limits is left. It isn't anonymized: the service has to know whose limits to look up.
+
+| For | Sent to |
+| --- | --- |
+| Claude Code | `api.anthropic.com` (Anthropic) |
+| Codex | `chatgpt.com` (OpenAI) |
+| AntiGravity | AntiGravity's own program on your computer, which asks Google |
+
+These are US companies and may handle data in other countries; their own privacy policies apply.
+
+**When.** In the background while the editor is open (`kafgir.pollInterval`, every 60 seconds by default, less often for accounts you aren't signed in to), and when you press Sync Quotas.
+
+**What it keeps.** Saved logins in `~/.kafgir/vault`, and your account list and settings in `~/.kafgir`, until you remove the account or delete the folder. Logins are readable only by your user but are not encrypted, so treat that folder like a password.
+
+**Optional.** Live Claude usage adds a small script to Claude Code's status line and keeps the one you had working.
 
 ## Development
 
