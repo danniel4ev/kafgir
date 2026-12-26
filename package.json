@@ -2,7 +2,7 @@
   "name": "kafgir",
   "displayName": "Kafgir (کفگیر): AI Quota & Account Switcher",
   "description": "See how much of your Codex, AntiGravity and Claude Code limits is left, and switch between accounts.",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "publisher": "danniel4ev",
   "author": "Mahdi Yaghoubi",
   "license": "MIT",
