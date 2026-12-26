@@ -44,7 +44,7 @@ for (const [provider, signIn] of [['claude', signInClaude], ['openai', signInCod
     signIn('b@x.com');
     assert.equal((await (manager as any).tryCompleteLogin(provider)).profile.email, 'b@x.com');
     for (const email of ['a@x.com', 'b@x.com']) {
-      const res = await manager.switchAccount(manager.getProfiles().find((p) => p.email === email)!.id, { restart: false });
+      const res = await manager.switchAccount(manager.getProfiles().find((p) => p.provider === provider && p.email === email)!.id, { restart: false });
       assert.equal(res.success, true, res.message);
       assert.equal(adapters[provider].identify((await adapters[provider].readLive())!)?.email, email);
     }
@@ -82,7 +82,7 @@ test('claude: sign-out and switching work when mcpOAuth exceeds security -i 4 KB
 
   writeClaude('b@x.com');
   assert.equal((await (manager as any).tryCompleteLogin('claude')).profile.email, 'b@x.com');
-  const aId = manager.getProfiles().find((p) => p.email === 'a@x.com')!.id;
+  const aId = manager.getProfiles().find((p) => p.provider === 'claude' && p.email === 'a@x.com')!.id;
   const sw = await manager.switchAccount(aId, { restart: false });
   assert.equal(sw.success, true, sw.message);
   assert.equal(adapters.claude.identify((await adapters.claude.readLive())!)?.email, 'a@x.com');
