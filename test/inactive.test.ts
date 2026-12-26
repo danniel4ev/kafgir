@@ -2,6 +2,7 @@ import { agyLogin, cleanup, file, jwt, kc, put, reset } from './sandbox';
 import * as assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as path from 'path';
 import { after, afterEach, beforeEach, test } from 'node:test';
 import { AccountManager } from '../src/services/AccountManager';
 import { QuotaTracker } from '../src/services/QuotaTracker';
@@ -64,14 +65,24 @@ http.createServer((q, r) => {
     await manager.syncAll();
   }
 
-  await new QuotaTracker(manager).refreshInactive(0);
+  // A temp folder of its own: an installed Kafgir puts login copies in the shared one too.
+  const realTmp = process.env.TMPDIR;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kafgir-probes-'));
+  process.env.TMPDIR = tmp;
+  try {
+    await new QuotaTracker(manager).refreshInactive(0);
+    assert.deepEqual(fs.readdirSync(tmp), [], 'login copies deleted');
+  } finally {
+    if (realTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = realTmp;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
   for (const email of ['legacy@x.com', 'unified@x.com']) {
     assert.deepEqual(left(get(email)), [70, 90]);
     assert.equal(get(email).quota.planName, 'keychain blocked');
   }
   assert.equal(get('active@x.com').quota.source, 'none', 'the active account is not probed');
   assert.equal(kc.get('gemini', 'antigravity-unified'), agyLogin('active@x.com', true));
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('kafgir-agy-')), [], 'login copies deleted');
 });
 
 test('codex: an inactive account is read with its own saved token, and not again too soon', async () => {
